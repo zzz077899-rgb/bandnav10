@@ -13,6 +13,7 @@ struct BandScreen: View {
     private let light = Color(uiColor: .hex(0xE4E7E8))
     private let grey = Color(uiColor: .hex(0xA9AFB8))
     private let turnGreen = Color(uiColor: .hex(0x1D4841))
+    @AppStorage(BandLayout.key) private var layout = BandLayout.turn
     @State private var legKey = ""
     @State private var legStart = 1.0
 
@@ -24,6 +25,8 @@ struct BandScreen: View {
                 let hud = BandHud(navEngine, step: step)
                 if hud.isArrived {
                     arrived(hud)
+                } else if layout == .map {
+                    miniMap(step, hud)
                 } else if hud.isTurnNear {
                     turning(step, hud)
                 } else {
@@ -161,21 +164,46 @@ struct BandScreen: View {
                 .frame(width: 92, height: 92).padding(.top, 50)
             distance(step, size: 84, unit: grey).frame(height: 64).padding(.top, 148)
             street(step).padding(.top, 218)
-            if let hazard = hud.hazard, let hazardIn = hud.hazardIn {
-                HStack(spacing: 6) {
-                    Image(systemName: hazard == .camera ? "camera.fill" : "light.beacon.max.fill")
-                        .foregroundStyle(Color(uiColor: .hex(0xD9A35B)))
-                    Text(hazardIn).fontWeight(.bold)
-                }
-                .font(.system(size: 22))
-                .padding(.horizontal, 12).frame(height: 36)
-                .background(Color(uiColor: .hex(0x17191C)), in: Capsule())
-                .padding(.top, 260)
-            }
+            hazardPill(hud).padding(.top, 260)
             speedRow(hud, unit: grey).padding(.top, 426)
             if let eta = hud.eta {
                 Text("\(eta) 到").font(.system(size: 20)).foregroundStyle(grey).padding(.top, 476)
             }
+        }
+        .foregroundStyle(light)
+    }
+
+    @ViewBuilder private func hazardPill(_ hud: BandHud) -> some View {
+        if let hazard = hud.hazard, let hazardIn = hud.hazardIn {
+            HStack(spacing: 6) {
+                Image(systemName: hazard == .camera ? "camera.fill" : "light.beacon.max.fill")
+                    .foregroundStyle(Color(uiColor: .hex(0xD9A35B)))
+                Text(hazardIn).fontWeight(.bold)
+            }
+            .font(.system(size: 22))
+            .padding(.horizontal, 12).frame(height: 36)
+            .background(Color(uiColor: .hex(0x17191C)), in: Capsule())
+        }
+    }
+
+    private func miniMap(_ step: NavStepInfo, _ hud: BandHud) -> some View {
+        ZStack(alignment: .top) {
+            if let image = mapImage ?? bleManager.latestDarkMapImage {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: 212, height: 350).clipped()
+            }
+            (hud.isTurnNear ? turnGreen : Color.black)
+                .frame(width: 212, height: 186).padding(.top, 334)
+            hazardPill(hud).padding(.top, 22)
+            HStack(spacing: 8) {
+                Image(systemName: step.maneuver.systemImageName)
+                    .font(.system(size: 42, weight: .heavy))
+                    .foregroundStyle(hud.isTurnNear ? light : accent)
+                distance(step, size: 78, unit: hud.isTurnNear ? light : grey)
+            }
+            .frame(height: 64).padding(.top, 340)
+            street(step).padding(.top, 407)
+            speedRow(hud, unit: light).padding(.top, 442)
         }
         .foregroundStyle(light)
     }

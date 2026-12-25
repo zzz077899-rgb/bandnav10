@@ -5,6 +5,7 @@ struct BandHomeTabView: View {
     @EnvironmentObject private var bleManager: MiBandBLEManager
     @AppStorage("hud_without_route") private var hudWithoutRoute = false
     @AppStorage("band_orientation") private var bandOrientation = "portrait"
+    @AppStorage(BandLayout.key) private var bandLayout = BandLayout.turn
     @State private var showFolderPicker = false
 
     private let strap = Color(light: 0xCFD3CE, dark: 0x5A6166)
@@ -98,6 +99,24 @@ struct BandHomeTabView: View {
 
     private var options: some View {
         VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("手環畫面")
+                    if bandOrientation == "landscape" {
+                        Text("直向才能切換").font(.footnote).foregroundStyle(Color.quiet)
+                    }
+                }
+                Spacer()
+                Picker("手環畫面", selection: $bandLayout) {
+                    Text("轉彎指示").tag(BandLayout.turn)
+                    Text("小地圖").tag(BandLayout.map)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 180)
+                .disabled(bandOrientation == "landscape")
+            }
+            .frame(minHeight: 60)
+            Divider().overlay(Color.hairline)
             HStack {
                 Text("手環畫面方向")
                 Spacer()

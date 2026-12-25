@@ -1,6 +1,19 @@
 import CoreLocation
 import Foundation
 
+/// The two portrait screens the user can pick between.
+enum BandLayout: String {
+    /// Big arrow, progress rim, small map.
+    case turn
+    /// Mini map with the rider as a red dot.
+    case map
+
+    static let key = "band_layout"
+    static var current: BandLayout {
+        UserDefaults.standard.string(forKey: key).flatMap(BandLayout.init) ?? .turn
+    }
+}
+
 /// The extra things the band shows while riding. The phone's own picture of the band uses it too.
 @MainActor
 struct BandHud {
@@ -45,7 +58,7 @@ struct BandHud {
     private let isAlmostThere: Bool
 
     var message: [String: Any] {
-        var fields: [String: Any] = [:]
+        var fields: [String: Any] = ["layout": BandLayout.current.rawValue]
         fields["eta"] = eta
         fields["limit"] = limitKmh
         fields["hazard"] = hazard?.rawValue

@@ -46,6 +46,30 @@
       <text class="eta">{{eta}}</text>
     </stack>
 
+    <!-- Mini map: the phone draws the map with the rider as a red dot -->
+    <stack if="{{view === 'map'}}" class="screen">
+      <div class="big-map-wrap">
+        <image if="{{mapSrc}}" class="big-map" src="{{mapSrc}}"></image>
+      </div>
+      <div class="{{panelClass}}"></div>
+      <div if="{{hazardSrc}}" class="map-hazard-wrap">
+        <div class="hazard">
+          <image class="hazard-icon" src="{{hazardSrc}}"></image>
+          <text class="hazard-text">{{hazardText}}</text>
+        </div>
+      </div>
+      <div class="map-turn">
+        <image class="map-arrow" src="{{mapArrowSrc}}"></image>
+        <image for="{{distGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+      </div>
+      <text class="map-street">{{street}}</text>
+      <div class="map-speed-row">
+        <image if="{{limitSrc}}" class="map-limit" src="{{limitSrc}}"></image>
+        <text class="{{speedClass}}">{{speed}}</text>
+        <text if="{{speed.length < 3}}" class="unit-light">km/h</text>
+      </div>
+    </stack>
+
     <!-- Turn coming up: nothing but the turn -->
     <stack if="{{view === 'turn'}}" class="screen turn-bg">
       <image class="arrow-big" src="{{arrowBigSrc}}"></image>
@@ -232,6 +256,9 @@ export default {
     street: '',
     view: 'idle',
     isLandscape: false,
+    layout: 'turn',
+    mapArrowSrc: ARROWS.STRAIGHT,
+    panelClass: 'panel',
     eta: '',
     speedClass: 'speed',
     limitSrc: '',
@@ -318,6 +345,11 @@ export default {
           this.arrowSrc = ARROWS[msg.maneuver]
           this.landArrowSrc = LAND_ARROWS[msg.maneuver]
         }
+        if (msg.layout && msg.layout !== this.layout) {
+          // The two layouts use maps of different sizes.
+          this.layout = msg.layout
+          this.mapSrc = ''
+        }
         this.eta = msg.eta ? msg.eta + ' 到' : ''
         const limit = Number(msg.limit) || 0
         this.limitSrc = (limit >= 10 && limit <= 120 && limit % 10 === 0) ? `/common/signs/limit_${limit}.png` : ''
@@ -392,7 +424,15 @@ export default {
     }
 
     const lead = Number(this.speed) / 3.6 * TURN_LEAD_SECONDS
-    if (BIG_ARROWS[msg.maneuver] && meters - lead <= TURN_METERS) {
+    const near = !!BIG_ARROWS[msg.maneuver] && meters - lead <= TURN_METERS
+    if (this.layout === 'map') {
+      this.distGlyphs = toGlyphs(msg.distance, 'n')
+      this.mapArrowSrc = near ? BIG_ARROWS[msg.maneuver] : this.arrowSrc
+      this.panelClass = near ? 'panel-near' : 'panel'
+      this.view = 'map'
+      return
+    }
+    if (near) {
       this.arrowBigSrc = BIG_ARROWS[msg.maneuver]
       this.turnGlyphs = toGlyphs(msg.distance, 't')
       this.view = 'turn'
@@ -872,6 +912,77 @@ export default {
   lines: 1;
   text-overflow: ellipsis;
   font-weight: bold;
+}
+.big-map-wrap {
+  width: 212px;
+  height: 350px;
+}
+.big-map {
+  width: 212px;
+  height: 350px;
+}
+.panel {
+  margin-left: 0px;
+  margin-top: 334px;
+  width: 212px;
+  height: 186px;
+  background-color: #000000;
+}
+.panel-near {
+  margin-left: 0px;
+  margin-top: 334px;
+  width: 212px;
+  height: 186px;
+  background-color: #1d4841;
+}
+.map-hazard-wrap {
+  margin-left: 0px;
+  margin-top: 22px;
+  width: 212px;
+  height: 36px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.map-turn {
+  margin-left: 0px;
+  margin-top: 340px;
+  width: 212px;
+  height: 64px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.map-arrow {
+  width: 54px;
+  height: 54px;
+  margin-right: 6px;
+}
+.map-street {
+  margin-left: 16px;
+  margin-top: 405px;
+  width: 180px;
+  height: 36px;
+  color: #e4e7e8;
+  font-size: 26px;
+  font-weight: bold;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.map-speed-row {
+  margin-left: 0px;
+  margin-top: 443px;
+  width: 212px;
+  height: 46px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.map-limit {
+  width: 40px;
+  height: 40px;
+  margin-right: 8px;
 }
 .landscape-wrap {
   width: 212px;

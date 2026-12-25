@@ -17,7 +17,7 @@ final class BandStreamController {
     private var lastLongVibrateKey: String?
     private var lastMapLocation: CLLocation?
     private var lastMapDate: Date = .distantPast
-    private var lastMapOrientation: String = ""
+    private var lastMapLayout: MapFrameRenderer.Layout?
     private var lastMapHeading: CLLocationDirection = 0
     private var lastMapManeuver: String = ""
     private var lastMapRouteId: ObjectIdentifier?
@@ -35,6 +35,12 @@ final class BandStreamController {
 
     private var orientation: String {
         UserDefaults.standard.string(forKey: "band_orientation") ?? "portrait"
+    }
+
+    /// What the next map has to fit; a change calls for a new one at once.
+    private var mapLayout: MapFrameRenderer.Layout {
+        if orientation == "landscape" { return .landscape }
+        return BandLayout.current == .map ? .map : .turn
     }
 
     func run() async {
@@ -133,7 +139,7 @@ final class BandStreamController {
         lastLongVibrateKey = nil
         lastMapLocation = nil
         lastMapDate = .distantPast
-        lastMapOrientation = ""
+        lastMapLayout = nil
         lastMapHeading = 0
         lastMapManeuver = ""
         lastMapRouteId = nil
@@ -174,6 +180,7 @@ final class BandStreamController {
         let maneuver = navEngine.currentStep?.maneuver.velaKey ?? ""
         let route = navEngine.activeRoute
         let routeId = route.map { ObjectIdentifier($0) }
+        let layout = mapLayout
         let headingDelta = abs(((heading - lastMapHeading + 540).truncatingRemainder(dividingBy: 360)) - 180)
         guard lastMapLocation == nil
             || lastMapRouteId != routeId
@@ -181,21 +188,20 @@ final class BandStreamController {
             || headingDelta >= NavilConstants.mapRefreshHeadingDegrees
             || moved >= NavilConstants.mapRefreshMeters
             || elapsed >= NavilConstants.mapRefreshInterval
-            || lastMapOrientation != orientation else { return }
+            || lastMapLayout != layout else { return }
 
         lastMapLocation = loc
         lastMapDate = Date()
-        lastMapOrientation = orientation
+        lastMapLayout = layout
         lastMapHeading = heading
         lastMapManeuver = maneuver
         lastMapRouteId = routeId
-        let isLandscape = orientation == "landscape"
 
         if let jpeg = await MapFrameRenderer.renderDarkSegmentMap(
             center: loc.coordinate,
             headingDegrees: heading,
             route: route,
-            landscape: isLandscape
+            layout: layout
         ) {
             bleManager.latestDarkMapImage = UIImage(data: jpeg)
             await bleManager.sendNavFrame(jpegData: jpeg)
