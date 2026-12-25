@@ -27,7 +27,7 @@ jobs:
           APP=$(find build/sim/Build/Products -name Navil.app -type d | head -1)
           xcrun simctl install $DEV "$APP"
           xcrun simctl privacy $DEV grant location com.navil.app
-          xcrun simctl location $DEV set 25.0605,121.5281
+          xcrun simctl location $DEV set 25.0478,121.5170
           mkdir shots
           shot() { n=$1; w=$2; shift 2; xcrun simctl terminate $DEV com.navil.app || true; xcrun simctl launch $DEV com.navil.app -AppleLanguages "(zh-Hant-TW)" -AppleLocale zh_TW "$@"; sleep $w; xcrun simctl io $DEV screenshot shots/$n.png; }
           shot 0-warmup 40 -shotBand YES

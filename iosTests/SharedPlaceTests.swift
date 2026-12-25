@@ -38,7 +38,7 @@ final class SharedPlaceTests: XCTestCase {
 
     func testDirectionsUseLastStop() {
         let place = SharedPlaceParser.parseLink(
-            "https://www.google.com/maps/dir/25.0598,121.5284/Taipei+Main/@25.05,121.52,15z/data=!4m9!1m2!2m2!1d121.52!2d25.05!1m5!1m1!1s0x1!2m2!1d121.5170!2d25.0478!3e2"
+            "https://www.google.com/maps/dir/25.0340,121.5645/Taipei+Main/@25.05,121.52,15z/data=!4m9!1m2!2m2!1d121.52!2d25.05!1m5!1m1!1s0x1!2m2!1d121.5170!2d25.0478!3e2"
         )
         XCTAssertEqual(place.name, "Taipei Main")
         XCTAssertEqual(place.coordinate?.latitude, 25.0478)
