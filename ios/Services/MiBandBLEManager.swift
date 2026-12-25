@@ -432,6 +432,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     func installBundledRpk() async {
         await installer.install()
         guard rpkStatus?.hasPrefix("RPK OK") == true else { return }
+        UserDefaults.standard.set(NavilConstants.bandAppVersion, forKey: NavilConstants.bandAppInstalledKey)
         launchBandApp()
         rpkStatus = "手環程式已安裝。在手環的應用列表找「手環導航」"
         if UIApplication.shared.applicationState == .background { endSession() }

@@ -5,6 +5,7 @@ struct BandHomeTabView: View {
     @EnvironmentObject private var bleManager: MiBandBLEManager
     @AppStorage("hud_without_route") private var hudWithoutRoute = false
     @AppStorage("band_orientation") private var bandOrientation = "portrait"
+    @AppStorage(NavilConstants.bandAppInstalledKey) private var installedBandApp = ""
     @State private var showFolderPicker = false
 
     private let strap = Color(light: 0xCFD3CE, dark: 0x5A6166)
@@ -123,7 +124,9 @@ struct BandHomeTabView: View {
                 Divider().overlay(Color.hairline)
                 Button { install() } label: {
                     HStack {
-                        Text(bleManager.isBandAppInstalled ? "重新安裝手環程式" : "安裝手環程式")
+                        Text(!bleManager.isBandAppInstalled ? "安裝手環程式"
+                            : installedBandApp == NavilConstants.bandAppVersion ? "重新安裝手環程式"
+                            : "更新手環程式到 \(NavilConstants.bandAppVersion)")
                         Spacer()
                     }
                     .frame(minHeight: 56)

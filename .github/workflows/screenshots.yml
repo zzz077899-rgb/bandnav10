@@ -31,16 +31,16 @@ jobs:
           mkdir shots
           shot() { n=$1; w=$2; shift 2; xcrun simctl terminate $DEV com.navil.app || true; xcrun simctl launch $DEV com.navil.app -AppleLanguages "(zh-Hant-TW)" -AppleLocale zh_TW "$@"; sleep $w; xcrun simctl io $DEV screenshot shots/$n.png; }
           shot 0-warmup 40 -shotBand YES
-          shot 1-start 20 -shotBand YES
+          shot 1-start 30 -shotBand YES
           shot 2-ride 32 -shotBand YES -shotRide YES
           shot 3-ride-dark 32 -shotBand YES -shotRide YES -app_dark_mode YES
-          shot 4-band 10 -shotTab band -shotBand YES
+          shot 4-band 25 -shotTab band -shotBand YES
           shot 5-band-ride 30 -shotTab band -shotBand YES -shotRide YES -app_dark_mode YES
           shot 5a-band-page0 30 -shotTab band -shotBand YES -shotRide YES -band_preview_page 0 -app_dark_mode YES
           shot 5b-band-page2 30 -shotTab band -shotBand YES -shotRide YES -band_preview_page 2 -app_dark_mode YES
           shot 5c-band-page3 30 -shotTab band -shotBand YES -shotRide YES -band_preview_page 3 -app_dark_mode YES
           shot 6-band-new 10 -shotTab band
-          shot 7-settings 8 -shotTab settings
+          shot 7-settings 20 -shotTab settings
       - uses: actions/upload-artifact@v4
         if: always()
         with:

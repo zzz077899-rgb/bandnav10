@@ -5,6 +5,7 @@ struct BandSetupTabView: View {
     @EnvironmentObject private var bleManager: MiBandBLEManager
     @AppStorage(AppSettings.darkModeKey) private var appDarkMode = false
     @AppStorage("identify_as_android") private var identifyAsAndroid = false
+    @AppStorage(NavilConstants.bandAppInstalledKey) private var installedBandApp = ""
     @State private var showFolderPicker = false
     @State private var keyError: String?
     @State private var manualKey = ""
@@ -12,6 +13,21 @@ struct BandSetupTabView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    LabeledContent("手環導航", value: Self.appVersion)
+                    LabeledContent("手環上的程式", value: installedBandApp.isEmpty ? "未知" : installedBandApp)
+                } header: {
+                    Text("版本")
+                } footer: {
+                    if installedBandApp != NavilConstants.bandAppVersion {
+                        Text("這版 App 附的手環程式是 \(NavilConstants.bandAppVersion)。請到「手環」分頁連線後安裝。")
+                            .foregroundStyle(Color.warning)
+                    } else {
+                        Text("手環程式是最新的。")
+                    }
+                }
+                .listRowBackground(Color.panel)
+
                 Section {
                     Button { showFolderPicker = true } label: {
                         LabeledContent("小米運動健康資料夾") {
@@ -82,6 +98,10 @@ struct BandSetupTabView: View {
                 }
             }
         }
+    }
+
+    private static var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     }
 }
 

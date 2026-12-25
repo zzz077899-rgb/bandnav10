@@ -6,6 +6,9 @@ enum NavilConstants {
     static let bandPackage = "com.bandnav.band"
     /// Same as END_COMMAND in band-app/src/pages/index/index.ux.
     static let bandEndCommand = "bandnav-end"
+    /// Must match `versionName` in band-app/src/manifest.json; the build checks it.
+    static let bandAppVersion = "1.4.0"
+    static let bandAppInstalledKey = "band_app_installed_version"
     static let rpkResourceName = "navil"
     /// Must match the id the watchface was packed with (watchface/navil-json.face).
     static let watchfaceId = "920260001"
