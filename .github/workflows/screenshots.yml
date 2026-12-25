@@ -2,7 +2,7 @@ name: Screenshots
 
 on:
   push:
-    branches: [ui]
+    branches: [ui, band-redesign]
 
 permissions:
   contents: read

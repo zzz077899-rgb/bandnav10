@@ -391,7 +391,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         maneuver: String,
         vibrate: Bool,
         vibrateMode: String? = nil,
-        orientation: String = "portrait"
+        orientation: String = "portrait",
+        extras: [String: Any] = [:]
     ) {
         streamer.sendNavVector(
             packageName: packageName,
@@ -401,7 +402,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             maneuver: maneuver,
             vibrate: vibrate,
             vibrateMode: vibrateMode,
-            orientation: orientation
+            orientation: orientation,
+            extras: extras
         )
     }
 

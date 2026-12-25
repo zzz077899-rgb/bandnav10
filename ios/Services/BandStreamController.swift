@@ -108,7 +108,8 @@ final class BandStreamController {
             maneuver: step.maneuver.velaKey,
             vibrate: mode != nil,
             vibrateMode: mode,
-            orientation: orientation
+            orientation: orientation,
+            extras: BandHud(navEngine, step: step).message
         )
         if mode != "long" {
             await sendDarkMapIfNeeded()

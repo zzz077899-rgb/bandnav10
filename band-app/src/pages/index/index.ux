@@ -1,42 +1,92 @@
 <template>
   <stack class="root">
-    <!-- Default Standby screen when navigation is not active -->
-    <div if="{{isIdle}}" class="idle-wrap">
-      <div class="idle-logo-wrap">
-        <image class="idle-logo" src="/common/icon.png"></image>
+    <div if="{{view === 'idle'}}" class="screen col">
+      <image class="logo" src="/common/logo.png"></image>
+      <div class="idle-hours">
+        <image for="{{hourGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
       </div>
-      <text class="idle-clock">{{clock}}</text>
-      <text class="idle-title">手環導航</text>
-      <text class="idle-sub">等待導航</text>
-      <div class="idle-pill">
-        <text class="idle-status">{{status}}</text>
+      <div class="idle-minutes">
+        <image for="{{minuteGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
       </div>
+      <text class="idle-hint">從手機分享</text>
+      <text class="idle-hint2">路線就出發</text>
+      <text class="idle-status">{{status}}</text>
     </div>
 
-    <!-- Portrait 2-segment layout: direct <stack> children with margin-left/top (Vela FW 2.3.98 safe) -->
-    <stack if="{{showPortrait}}" class="portrait-wrap">
-      <div class="p-bg-wrap">
-        <image if="{{mapSrc}}" class="top-map-portrait" src="{{mapSrc}}"></image>
+    <!-- Riding: every block is a direct <stack> child placed by its margins (Vela FW 2.3.98 safe) -->
+    <stack if="{{view === 'nav'}}" class="screen">
+      <div class="map-wrap">
+        <image if="{{mapSrc}}" class="map" src="{{mapSrc}}"></image>
       </div>
-      <div class="p-clock-pill">
-        <text class="clock">{{clock}}</text>
+      <image class="rim-tr" src="{{rimTr}}"></image>
+      <image class="rim-br" src="{{rimBr}}"></image>
+      <image class="rim-bl" src="{{rimBl}}"></image>
+      <image class="rim-tl" src="{{rimTl}}"></image>
+      <div class="side-r"></div>
+      <div class="side-l"></div>
+      <div class="side-r-on" style="height:{{sideR}}px;"></div>
+      <div class="side-l-on" style="margin-top:{{sideLTop}}px;height:{{sideL}}px;"></div>
+      <text class="clock">{{clock}}</text>
+      <image class="arrow" src="{{arrowSrc}}"></image>
+      <div class="dist">
+        <image for="{{distGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
       </div>
-      <div class="p-bottom-card">
-        <div class="turn-row">
-          <image class="arrow-img" src="{{arrowSrc}}"></image>
-          <text class="distance">{{distance}}</text>
+      <text class="street">{{street}}</text>
+      <div if="{{hazardSrc}}" class="hazard-wrap">
+        <div class="hazard">
+          <image class="hazard-icon" src="{{hazardSrc}}"></image>
+          <text class="hazard-text">{{hazardText}}</text>
         </div>
-        <text class="street">{{street}}</text>
-        <div class="speed-row">
-          <text class="speed">{{speed}}</text>
-          <div class="unit-gap"></div>
-          <text class="unit">km/h</text>
-        </div>
+      </div>
+      <div class="speed-row">
+        <image if="{{limitSrc}}" class="limit" src="{{limitSrc}}"></image>
+        <text class="{{speedClass}}">{{speed}}</text>
+        <text if="{{speed.length < 3}}" class="unit">km/h</text>
+      </div>
+      <text class="eta">{{eta}}</text>
+    </stack>
+
+    <!-- Turn coming up: nothing but the turn -->
+    <stack if="{{view === 'turn'}}" class="screen turn-bg">
+      <image class="arrow-big" src="{{arrowBigSrc}}"></image>
+      <div class="turn-dist">
+        <image for="{{turnGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+      </div>
+      <text class="turn-street">{{street}}</text>
+      <div class="turn-speed-row">
+        <image if="{{limitSrc}}" class="limit" src="{{limitSrc}}"></image>
+        <text class="{{speedClass}}">{{speed}}</text>
+        <text if="{{speed.length < 3}}" class="unit-light">km/h</text>
       </div>
     </stack>
 
+    <div if="{{view === 'arrive'}}" class="screen col">
+      <image class="pin" src="/common/pin.png"></image>
+      <text class="arrive-title">到了</text>
+      <text class="arrive-dest">{{dest}}</text>
+      <div class="stats">
+        <div if="{{tripMinutes}}" class="stat">
+          <text class="stat-value">{{tripMinutes}}</text>
+          <text class="stat-label">分鐘</text>
+        </div>
+        <div if="{{tripKm}}" class="stat">
+          <text class="stat-value">{{tripKm}}</text>
+          <text class="stat-label">公里</text>
+        </div>
+      </div>
+    </div>
+
+    <!-- HUD without a route: just the speed -->
+    <stack if="{{view === 'free'}}" class="screen">
+      <text class="clock">{{clock}}</text>
+      <div class="free-speed">
+        <image for="{{freeGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+      </div>
+      <text class="free-unit">km/h</text>
+    </stack>
+
     <!-- True Landscape layout: direct <stack> children with margin-left/top (Vela FW 2.3.98 safe) -->
-    <stack if="{{showLandscape}}" class="landscape-wrap">
+    <stack if="{{view === 'land'}}" class="landscape-wrap">
       <div class="l-bg-wrap">
         <image if="{{mapSrc}}" class="top-map-landscape" src="{{mapSrc}}"></image>
       </div>
@@ -63,6 +113,7 @@ import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 import brightness from '@system.brightness'
 import file from '@system.file'
+import GLYPHS from '../../common/glyphs.js'
 
 const ARROWS = {
   STRAIGHT: '/common/arrows/straight.png',
@@ -73,6 +124,23 @@ const ARROWS = {
   U_TURN: '/common/arrows/uturn.png',
   ARRIVE: '/common/arrows/arrive.png'
 }
+
+const BIG_ARROWS = {
+  TURN_LEFT: '/common/arrows_big/left.png',
+  TURN_RIGHT: '/common/arrows_big/right.png',
+  SLIGHT_LEFT: '/common/arrows_big/slight_left.png',
+  SLIGHT_RIGHT: '/common/arrows_big/slight_right.png',
+  U_TURN: '/common/arrows_big/uturn.png'
+}
+
+// Same cue as the first buzz in BandStreamController.swift: 50 m plus two seconds of travel.
+const TURN_METERS = 50
+const TURN_LEAD_SECONDS = 2
+const ARRIVED_METERS = 20
+const LEFT_ARRIVAL_METERS = 60
+
+const SIDE = 308
+const ARC = 158.65
 
 const LAND_ARROWS = {
   STRAIGHT: '/common/arrows_land/straight.png',
@@ -112,6 +180,27 @@ function decodeBase64ToUint8(b64) {
   return view
 }
 
+// '1.2 km' -> pictures of the digits and unit in the size named by `prefix`
+function toGlyphs(text, prefix) {
+  const set = GLYPHS[prefix]
+  const out = []
+  const parts = String(text || '').split(' ')
+  const keys = parts[0].split('').map((c) => (c === '.' ? 'dot' : c))
+  if (parts[1]) keys.push(parts[1])
+  for (let i = 0; i < keys.length; i++) {
+    if (set.w[keys[i]]) {
+      out.push({ src: `/common/digits/${prefix}_${keys[i]}.png`, w: set.w[keys[i]], h: set.h })
+    }
+  }
+  return out
+}
+
+// Metres in '150 m' or '1.2 km', or -1 for anything else
+function toMeters(text) {
+  const m = /^([0-9.]+) (m|km)$/.exec(String(text || ''))
+  return m ? parseFloat(m[1]) * (m[2] === 'km' ? 1000 : 1) : -1
+}
+
 function toSprites(text, prefix, w, hMap) {
   const out = []
   const s = String(text || '').toLowerCase()
@@ -141,11 +230,32 @@ export default {
     landArrowSrc: LAND_ARROWS.STRAIGHT,
     status: '待命',
     street: '',
-    isIdle: true,
-    isPortrait: true,
+    view: 'idle',
     isLandscape: false,
-    showPortrait: false,
-    showLandscape: false,
+    eta: '',
+    speedClass: 'speed',
+    limitSrc: '',
+    hazardSrc: '',
+    hazardText: '',
+    dest: '',
+    tripMinutes: '',
+    tripKm: '',
+    arrowBigSrc: BIG_ARROWS.TURN_LEFT,
+    hourGlyphs: [],
+    minuteGlyphs: [],
+    distGlyphs: [],
+    turnGlyphs: [],
+    freeGlyphs: [],
+    rimTr: '/common/rim/tr_0.png',
+    rimBr: '/common/rim/br_0.png',
+    rimBl: '/common/rim/bl_0.png',
+    rimTl: '/common/rim/tl_0.png',
+    sideR: 0,
+    sideL: 0,
+    sideLTop: 106 + SIDE,
+    legKey: '',
+    legStart: 0,
+    arrived: false,
     mapSrc: '',
     rxId: -1,
     rxTotal: 0,
@@ -174,9 +284,9 @@ export default {
       if (!msg) return
 
       if (msg.type === 'idle') {
-        this.isIdle = true
-        this.showPortrait = false
-        this.showLandscape = false
+        this.view = 'idle'
+        this.legKey = ''
+        this.arrived = false
         const old = this.mapSrc
         this.mapSrc = ''
         this.status = '待命'
@@ -192,17 +302,9 @@ export default {
           this.mapSrc = ''
         }
         this.isLandscape = land
-        this.isPortrait = !land
-        if (!this.isIdle) {
-          this.showLandscape = land
-          this.showPortrait = !land
-        }
       }
 
       if (msg.type === 'nav' || msg.type === 'vec') {
-        this.isIdle = false
-        this.showLandscape = this.isLandscape
-        this.showPortrait = !this.isLandscape
         if (msg.speed !== undefined) {
           this.speed = String(msg.speed)
           this.speedSprites = toSprites(this.speed, 's', 32, S_H)
@@ -216,6 +318,13 @@ export default {
           this.arrowSrc = ARROWS[msg.maneuver]
           this.landArrowSrc = LAND_ARROWS[msg.maneuver]
         }
+        this.eta = msg.eta ? msg.eta + ' 到' : ''
+        const limit = Number(msg.limit) || 0
+        this.limitSrc = (limit >= 10 && limit <= 120 && limit % 10 === 0) ? `/common/signs/limit_${limit}.png` : ''
+        this.speedClass = (limit && Number(this.speed) > limit) ? 'speed-over' : 'speed'
+        this.hazardSrc = (msg.hazard === 'cam' || msg.hazard === 'sig') ? `/common/signs/${msg.hazard}.png` : ''
+        this.hazardText = msg.hazardIn ? String(msg.hazardIn) : ''
+        this.pickView(msg)
         if (!this.status.startsWith('FE:') && !this.status.startsWith('CE:')) {
           this.status = 'Live'
         }
@@ -252,6 +361,68 @@ export default {
         this.status = '待命'
       }
     }
+  },
+  pickView(msg) {
+    if (this.isLandscape) {
+      this.view = 'land'
+      return
+    }
+    const meters = toMeters(msg.distance)
+    if (meters < 0) {
+      this.freeGlyphs = toGlyphs(this.speed, 'h')
+      this.view = 'free'
+      return
+    }
+
+    if (msg.maneuver === 'ARRIVE') {
+      // Stays up while parking, when GPS wanders.
+      if (meters <= ARRIVED_METERS) this.arrived = true
+      else if (meters > LEFT_ARRIVAL_METERS) this.arrived = false
+    } else {
+      this.arrived = false
+    }
+    if (this.arrived) {
+      if (this.view !== 'arrive') {
+        this.dest = msg.dest || this.street
+        this.tripMinutes = msg.minutes ? String(msg.minutes) : ''
+        this.tripKm = msg.km ? String(msg.km) : ''
+        this.view = 'arrive'
+      }
+      return
+    }
+
+    const lead = Number(this.speed) / 3.6 * TURN_LEAD_SECONDS
+    if (BIG_ARROWS[msg.maneuver] && meters - lead <= TURN_METERS) {
+      this.arrowBigSrc = BIG_ARROWS[msg.maneuver]
+      this.turnGlyphs = toGlyphs(msg.distance, 't')
+      this.view = 'turn'
+      return
+    }
+
+    this.distGlyphs = toGlyphs(msg.distance, 'n')
+    this.updateRim(msg.maneuver + '|' + this.street, meters)
+    this.view = 'nav'
+  },
+  // Fills clockwise from the top as the next turn gets closer.
+  updateRim(key, meters) {
+    if (key !== this.legKey || meters > this.legStart) {
+      this.legKey = key
+      this.legStart = meters
+    }
+    const done = this.legStart > 0 ? 1 - meters / this.legStart : 0
+    let left = done * (ARC * 4 + SIDE * 2)
+    const take = (length) => {
+      const part = Math.max(0, Math.min(length, left))
+      left -= length
+      return part
+    }
+    this.rimTr = `/common/rim/tr_${Math.round(take(ARC) / ARC * 4)}.png`
+    this.sideR = Math.round(take(SIDE))
+    this.rimBr = `/common/rim/br_${Math.round(take(ARC) / ARC * 4)}.png`
+    this.rimBl = `/common/rim/bl_${Math.round(take(ARC) / ARC * 4)}.png`
+    this.sideL = Math.round(take(SIDE))
+    this.sideLTop = 106 + SIDE - this.sideL
+    this.rimTl = `/common/rim/tl_${Math.round(take(ARC) / ARC * 4)}.png`
   },
   flushWriteQueue() {
     if (this.rxWriting || !this.rxQueue.length) return
@@ -338,6 +509,8 @@ export default {
     const hh = String(d.getHours()).padStart(2, '0')
     const mm = String(d.getMinutes()).padStart(2, '0')
     this.clock = `${hh}:${mm}`
+    this.hourGlyphs = toGlyphs(hh, 'h')
+    this.minuteGlyphs = toGlyphs(mm, 'a')
     this.clockSprites = toSprites(this.clock, 'c', 22, C_H)
   }
 }
@@ -347,156 +520,358 @@ export default {
 .root {
   width: 212px;
   height: 520px;
-  background-color: #09090b;
+  background-color: #000000;
 }
-.idle-wrap {
+.screen {
   width: 212px;
   height: 520px;
+}
+.col {
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding-left: 16px;
-  padding-right: 16px;
 }
-.idle-logo-wrap {
-  width: 84px;
-  height: 84px;
-  border-radius: 42px;
-  background-color: #18181b;
-  align-items: center;
-  justify-content: center;
+.turn-bg {
+  background-color: #1d4841;
 }
-.idle-logo {
-  width: 60px;
-  height: 60px;
-}
-.idle-clock {
-  color: #ffffff;
-  font-size: 66px;
-  font-weight: bold;
-  text-align: center;
-  margin-top: 14px;
-}
-.idle-title {
-  color: #e4e4e7;
-  font-size: 34px;
-  font-weight: bold;
-  text-align: center;
-  margin-top: 4px;
-}
-.idle-sub {
-  color: #d4d4d8;
-  font-size: 28px;
-  text-align: center;
-  margin-top: 4px;
-}
-.idle-pill {
+.logo {
+  width: 44px;
   height: 48px;
-  padding-left: 24px;
-  padding-right: 24px;
-  border-radius: 24px;
-  background-color: #18181b;
+  margin-top: 46px;
+}
+.idle-hours {
+  margin-left: 0px;
+  margin-top: 26px;
+  width: 212px;
+  height: 116px;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
+}
+.idle-minutes {
+  margin-left: 0px;
+  margin-top: 8px;
+  width: 212px;
+  height: 116px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.idle-hint {
+  margin-left: 0px;
   margin-top: 18px;
+  width: 212px;
+  height: 34px;
+  color: #e4e7e8;
+  font-size: 26px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-weight: bold;
+}
+.idle-hint2 {
+  margin-left: 0px;
+  margin-top: 0px;
+  width: 212px;
+  height: 34px;
+  color: #e4e7e8;
+  font-size: 26px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-weight: bold;
 }
 .idle-status {
-  color: #5eead4;
-  font-size: 28px;
-  text-align: center;
-}
-.portrait-wrap {
-  width: 212px;
-  height: 520px;
-}
-.p-bg-wrap {
-  width: 212px;
-  height: 520px;
-}
-.top-map-portrait {
-  width: 212px;
-  height: 372px;
-}
-.p-clock-pill {
-  margin-left: 56px;
-  margin-top: 16px;
+  margin-left: 0px;
+  margin-top: 8px;
   width: 100px;
-  height: 34px;
-  border-radius: 17px;
-  background-color: #09090bd8;
-  align-items: center;
-  justify-content: center;
+  height: 30px;
+  color: #7db5a8;
+  font-size: 22px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.map-wrap {
+  margin-left: 0px;
+  margin-top: 252px;
+  width: 212px;
+  height: 190px;
+}
+.map {
+  width: 212px;
+  height: 190px;
+}
+.rim-tr {
+  margin-left: 106px;
+  margin-top: 0px;
+  width: 106px;
+  height: 106px;
+}
+.rim-br {
+  margin-left: 106px;
+  margin-top: 414px;
+  width: 106px;
+  height: 106px;
+}
+.rim-bl {
+  margin-left: 0px;
+  margin-top: 414px;
+  width: 106px;
+  height: 106px;
+}
+.rim-tl {
+  margin-left: 0px;
+  margin-top: 0px;
+  width: 106px;
+  height: 106px;
+}
+.side-r {
+  margin-left: 204px;
+  margin-top: 106px;
+  width: 6px;
+  height: 308px;
+  background-color: #23262b;
+}
+.side-l {
+  margin-left: 2px;
+  margin-top: 106px;
+  width: 6px;
+  height: 308px;
+  background-color: #23262b;
+}
+.side-r-on {
+  margin-left: 204px;
+  margin-top: 106px;
+  width: 6px;
+  background-color: #7db5a8;
+}
+.side-l-on {
+  margin-left: 2px;
+  margin-top: 414px;
+  width: 6px;
+  background-color: #7db5a8;
 }
 .clock {
-  color: #e4e4e7;
+  margin-left: 56px;
+  margin-top: 18px;
+  width: 100px;
+  height: 32px;
+  color: #a9afb8;
   font-size: 24px;
-  font-weight: bold;
   text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
 }
-.p-bottom-card {
+.arrow {
+  margin-left: 60px;
+  margin-top: 50px;
+  width: 92px;
+  height: 92px;
+}
+.dist {
   margin-left: 0px;
-  margin-top: 344px;
+  margin-top: 148px;
   width: 212px;
-  height: 176px;
-  border-radius: 32px;
-  background-color: #18181b;
-  padding-left: 8px;
-  padding-right: 8px;
-  padding-top: 4px;
-  padding-bottom: 34px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-}
-.turn-row {
+  height: 64px;
   flex-direction: row;
   align-items: center;
   justify-content: center;
-}
-.arrow-img {
-  width: 50px;
-  height: 50px;
-  margin-right: 4px;
-}
-.speed-row {
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-.speed {
-  color: #ffffff;
-  font-size: 31px;
-  font-weight: bold;
-}
-.unit-gap {
-  width: 6px;
-  height: 1px;
-}
-.unit {
-  color: #ccfbf1;
-  font-size: 21px;
-  font-weight: bold;
-  margin-top: 4px;
-}
-.distance {
-  color: #ffffff;
-  font-size: 37px;
-  font-weight: bold;
-  text-align: center;
 }
 .street {
-  width: 190px;
-  color: #ccfbf1;
+  margin-left: 16px;
+  margin-top: 216px;
+  width: 180px;
+  height: 38px;
+  color: #e4e7e8;
   font-size: 27px;
   text-align: center;
   lines: 1;
   text-overflow: ellipsis;
-  margin-top: 0px;
+  font-weight: bold;
 }
-.status {
-  color: #5eead4;
-  font-size: 12px;
+.hazard-wrap {
+  margin-left: 0px;
+  margin-top: 260px;
+  width: 212px;
+  height: 36px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.hazard {
+  height: 36px;
+  padding-left: 10px;
+  padding-right: 12px;
+  border-radius: 18px;
+  background-color: #17191c;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.hazard-icon {
+  width: 28px;
+  height: 28px;
+  margin-right: 6px;
+}
+.hazard-text {
+  color: #e4e7e8;
+  font-size: 24px;
+  font-weight: bold;
+}
+.speed-row {
+  margin-left: 0px;
+  margin-top: 426px;
+  width: 212px;
+  height: 48px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.limit {
+  width: 46px;
+  height: 46px;
+  margin-right: 8px;
+}
+.speed {
+  color: #e4e7e8;
+  font-size: 40px;
+  font-weight: bold;
+}
+.speed-over {
+  color: #e0906f;
+  font-size: 40px;
+  font-weight: bold;
+}
+.unit {
+  color: #a9afb8;
+  font-size: 20px;
+  margin-left: 4px;
+  margin-top: 8px;
+}
+.unit-light {
+  color: #e4e7e8;
+  font-size: 20px;
+  margin-left: 4px;
+  margin-top: 8px;
+}
+.eta {
+  margin-left: 46px;
+  margin-top: 474px;
+  width: 120px;
+  height: 28px;
+  color: #a9afb8;
+  font-size: 20px;
   text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.arrow-big {
+  margin-left: 24px;
+  margin-top: 70px;
+  width: 164px;
+  height: 164px;
+}
+.turn-dist {
+  margin-left: 0px;
+  margin-top: 266px;
+  width: 212px;
+  height: 96px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.turn-street {
+  margin-left: 16px;
+  margin-top: 376px;
+  width: 180px;
+  height: 40px;
+  color: #e4e7e8;
+  font-size: 28px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-weight: bold;
+}
+.turn-speed-row {
+  margin-left: 0px;
+  margin-top: 424px;
+  width: 212px;
+  height: 48px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.pin {
+  width: 128px;
+  height: 128px;
+  margin-top: 72px;
+}
+.arrive-title {
+  margin-left: 0px;
+  margin-top: 14px;
+  width: 212px;
+  height: 76px;
+  color: #e4e7e8;
+  font-size: 60px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-weight: bold;
+}
+.arrive-dest {
+  margin-left: 0px;
+  margin-top: 4px;
+  width: 176px;
+  height: 36px;
+  color: #c6cbd2;
+  font-size: 26px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.stats {
+  margin-left: 0px;
+  margin-top: 22px;
+  width: 170px;
+  height: 84px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.stat {
+  width: 80px;
+  flex-direction: column;
+  align-items: center;
+}
+.stat-value {
+  color: #e4e7e8;
+  font-size: 40px;
+  font-weight: bold;
+}
+.stat-label {
+  color: #a9afb8;
+  font-size: 20px;
+}
+.free-speed {
+  margin-left: 0px;
+  margin-top: 176px;
+  width: 212px;
+  height: 116px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.free-unit {
+  margin-left: 0px;
+  margin-top: 300px;
+  width: 212px;
+  height: 46px;
+  color: #7db5a8;
+  font-size: 34px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-weight: bold;
 }
 .landscape-wrap {
   width: 212px;
@@ -521,7 +896,7 @@ export default {
   width: 212px;
   height: 308px;
   border-radius: 30px;
-  background-color: #18181b;
+  background-color: #1d4841;
   flex-direction: row;
   align-items: center;
   justify-content: space-around;

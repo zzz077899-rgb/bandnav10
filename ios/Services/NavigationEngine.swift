@@ -31,14 +31,28 @@ final class NavigationEngine: NSObject, ObservableObject {
     @Published var speedKmh: Int = 0
     @Published var headingDegrees: CLLocationDirection = 0
     @Published var searchResults: [MKMapItem] = []
-    @Published var activeRoute: NavRoute?
+    @Published var activeRoute: NavRoute? {
+        didSet {
+            guard activeRoute !== oldValue else { return }
+            loadRoadSigns()
+        }
+    }
+    @Published private(set) var roadSigns: RoadSigns?
+    private var roadSignsTask: Task<Void, Never>?
+    /// When this trip began and how far it has gone, for the arrival screen.
+    private(set) var tripStart: Date?
+    private(set) var tripMeters: CLLocationDistance = 0
     @Published var destinationName: String = ""
     @Published var currentStep: NavStepInfo?
     @Published var isNavigating: Bool = false {
         didSet {
             guard isNavigating != oldValue else { return }
             // A course from before this trip is stale; let the compass seed the map until GPS has one.
-            if isNavigating { hasCourse = false }
+            if isNavigating {
+                hasCourse = false
+                tripStart = Date()
+                tripMeters = 0
+            }
             refreshLocationUpdates()
         }
     }
@@ -247,8 +261,22 @@ final class NavigationEngine: NSObject, ObservableObject {
         }
     }
 
+    private func loadRoadSigns() {
+        roadSignsTask?.cancel()
+        roadSigns = nil
+        guard let route = activeRoute, route.polyline.pointCount >= 2, travelMode != .walk else { return }
+        let motorcycle = travelMode == .motor
+        roadSignsTask = Task { [weak self] in
+            let signs = await RoadSigns.load(along: route, motorcycle: motorcycle)
+            guard !Task.isCancelled, let self, self.activeRoute === route else { return }
+            self.roadSigns = signs
+        }
+    }
+
     private func publishSimulated(_ coordinate: CLLocationCoordinate2D, heading: CLLocationDirection, speedKmh: Int) {
-        userLocation = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        let here = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        if let last = userLocation, last.distance(from: here) < 200 { tripMeters += last.distance(from: here) }
+        userLocation = here
         headingDegrees = heading
         self.speedKmh = speedKmh
         updateCurrentStep()
@@ -494,6 +522,10 @@ extension NavigationEngine: CLLocationManagerDelegate {
         guard let latest = locations.last else { return }
         Task { @MainActor in
             guard !isSimulating else { return }
+            // Standing still, GPS drift would add up.
+            if isNavigating, latest.speed >= 0.5, let last = userLocation {
+                tripMeters += latest.distance(from: last)
+            }
             userLocation = latest
             if errorMessage?.hasPrefix("GPS error") == true
                 || errorMessage?.hasPrefix("沒有定位權限") == true

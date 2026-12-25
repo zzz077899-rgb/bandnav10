@@ -2,6 +2,8 @@
 
 以 [muliaabdi/navil](https://github.com/muliaabdi/navil)（MIT 授權，見 LICENSE）v0.9.30 改成手環 10 版。
 
+手環畫面：黑底灰綠、邊框進度條、快轉彎時整面換色、目前速度、道路速限（超速變色）、前方測速照相與紅綠燈距離、抵達時間。
+
 改了什麼：212×520 畫面、手環顯示下一條路名、中文介面、支援 Google Maps 分享「路線」連結、分享精確地點時直接開始導航、移除手環 9 專用錶盤。
 
 ## 編譯 iPhone App
@@ -17,8 +19,9 @@
 金鑰等於手環的密碼，只存在 iPhone，不要上傳。`band-app/sign/` 是手環程式的簽名金鑰，也不要上傳。
 
 ## 重新編譯手環程式
-`cd band-app && npm install && npx aiot build`，再把 `dist/*.rpk` 複製成 `ios/Resources/navil.rpk`。
+`cd band-app && npm install && npx aiot build`（改圖片或顏色先跑 `python3 scripts/make_assets.py`），再把 `dist/*.rpk` 複製成 `ios/Resources/navil.rpk`。
 
 ## 限制
 - 不是 Google 的路線。機車用 Valhalla，汽車和步行用 OSRM，圖資是 OpenStreetMap，沒有即時路況；機車待轉、禁行機車請以現場標誌為準。
+- 速限、測速照相、紅綠燈來自 OpenStreetMap，不是每條路都有標，也可能過期；請以現場標誌為準。紅綠燈只有位置，沒有燈號狀態。
 - 尚未在手環 10 實機驗證。

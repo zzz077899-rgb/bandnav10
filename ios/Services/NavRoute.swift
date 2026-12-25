@@ -56,7 +56,36 @@ extension NavRoute {
         return (left, duration * left / total)
     }
 
-    /// The next two turns ahead of the rider, like the band frame.
+    /// Where a coordinate lies: metres from the start, and metres off to the side.
+    func place(of coordinate: CLLocationCoordinate2D) -> (along: CLLocationDistance, offset: CLLocationDistance)? {
+        let here = MKMapPoint(coordinate)
+        let metre = MKMapPointsPerMeterAtLatitude(coordinate.latitude)
+        var best: (along: CLLocationDistance, offset: CLLocationDistance)?
+        for i in points.indices.dropLast() {
+            let hit = RoadSigns.project(here, points[i], points[i + 1])
+            let offset = hit.distance / metre
+            if offset < best?.offset ?? .infinity {
+                best = (lengths[i] + (lengths[i + 1] - lengths[i]) * hit.fraction, offset)
+            }
+        }
+        return best
+    }
+
+    /// The route thinned out to at most about `maxPoints`, at least 25 m apart.
+    func sampled(maxPoints: Int) -> [CLLocationCoordinate2D] {
+        guard let total = lengths.last, let last = points.last else { return [] }
+        let gap = max(25, total / Double(maxPoints))
+        var kept: [CLLocationCoordinate2D] = []
+        var next = 0.0
+        for (point, length) in zip(points, lengths) where length >= next {
+            kept.append(point.coordinate)
+            next = length + gap
+        }
+        kept.append(last.coordinate)
+        return kept
+    }
+
+    /// The next two turns ahead of the rider.
     func turnArrows(from rider: CLLocationCoordinate2D) -> [TurnArrow] {
         guard points.count > 2 else { return [] }
         func point(at s: Double) -> MKMapPoint {
