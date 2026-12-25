@@ -3,11 +3,13 @@ import Foundation
 /// Values shared across the iOS app; keep in step with Android's BandConstants.kt.
 enum NavilConstants {
     /// Must match `package` in band-app/src/manifest.json.
-    static let bandPackage = "com.bandnav.band"
+    static let bandPackage = "com.bandnav.nav10"
+    /// Names used by earlier builds. Removed only once the current one is confirmed on the band.
+    static let oldBandPackages = ["com.bandnav.band", "com.bandnav.band2"]
     /// Same as END_COMMAND in band-app/src/pages/index/index.ux.
     static let bandEndCommand = "bandnav-end"
     /// Must match `versionName` in band-app/src/manifest.json; the build checks it.
-    static let bandAppVersion = "1.4.0"
+    static let bandAppVersion = "1.5.0"
     static let bandAppInstalledKey = "band_app_installed_version"
     static let rpkResourceName = "navil"
     /// Must match the id the watchface was packed with (watchface/navil-json.face).

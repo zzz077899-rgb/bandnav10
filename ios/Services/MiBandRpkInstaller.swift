@@ -36,124 +36,132 @@ final class MiBandRpkInstaller {
 
     // MARK: - Install
 
-    func install(packageId: String = NavilConstants.bandPackage, maxAttempts: Int = 2) async {
+    /// True once the band lists the app.
+    func install(packageId: String = NavilConstants.bandPackage, maxAttempts: Int = 2) async -> Bool {
         guard link.isAuthenticated, link.hasSessionKeys else {
-            let msg = "請先連上手環再安裝。"
-            link.rpkStatus = msg
-            link.appendLog(msg)
-            return
+            report("請先連上手環再安裝。")
+            return false
         }
-        guard !link.isInstallingRpk else { return }
+        guard !link.isInstallingRpk else { return false }
         guard let url = Bundle.main.url(forResource: NavilConstants.rpkResourceName, withExtension: "rpk"),
               let rpkData = try? Data(contentsOf: url),
               !rpkData.isEmpty else {
-            let msg = "找不到內附的手環程式。"
-            link.rpkStatus = msg
-            link.appendLog(msg)
-            return
+            report("找不到內附的手環程式。")
+            return false
         }
-
         guard !UserDefaults.standard.bool(forKey: "identify_as_android") else {
-            let msg = "請先關閉「偽裝成 Android」並重新連線再安裝。"
-            link.rpkStatus = msg
-            link.appendLog(msg)
-            return
+            report("請先關閉「偽裝成 Android」並重新連線再安裝。")
+            return false
         }
 
         link.isInstallingRpk = true
         link.rpkStatus = "安裝中…"
         defer { link.isInstallingRpk = false }
 
-        let attempts = max(1, maxAttempts)
-        for attempt in 1...attempts {
+        for attempt in 1...max(1, maxAttempts) {
             if attempt > 1 {
-                link.appendLog("RPK: retrying (\(attempt)/\(attempts))...")
-                link.rpkStatus = "Retrying (\(attempt)/\(attempts))..."
-                try? await Task.sleep(nanoseconds: 900_000_000)
+                link.appendLog("RPK: retrying (\(attempt)/\(maxAttempts))...")
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard link.isAuthenticated, link.hasSessionKeys else { break }
             }
-
-            link.appendLog("RPK: pre-warm list (\(rpkData.count)B, pkg=\(packageId))...")
-            // Never remove anything unless the band is answering app commands.
-            guard await refreshRpkListAndWait(timeoutNs: 5_000_000_000) else {
-                let msg = "安裝失敗：手環沒有回應程式清單，沒有移除任何東西。"
-                link.rpkStatus = msg
-                link.appendLog(msg)
-                continue
+            if await installOnce(rpkData, packageId: packageId, isRetry: attempt > 1) {
+                await removeOldPackages()
+                report("RPK OK | Apps(\(link.appFingerprints.count))")
+                return true
             }
+        }
+        if !link.isAuthenticated {
+            report("安裝途中和手環斷線了。請重新連線，手機靠近手環再試一次。")
+        }
+        return false
+    }
 
-            // Clean up the diagnostic copy installed under a second package name.
-            let testPackage = "com.bandnav.band2"
-            if let testFp = link.appFingerprints[testPackage] {
-                link.appendLog("RPK: removing test app (\(testPackage))...")
-                link.sendEncryptedCommand(MiWearProtocol.buildThirdPartyRemoveApp(packageName: testPackage, fingerprint: testFp))
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                link.appFingerprints.removeValue(forKey: testPackage)
-            }
+    private func installOnce(_ rpkData: Data, packageId: String, isRetry: Bool) async -> Bool {
+        link.appendLog("RPK: pre-warm list (\(rpkData.count)B, pkg=\(packageId))...")
+        // Never remove anything unless the band is answering app commands.
+        guard await refreshRpkListAndWait(timeoutNs: 5_000_000_000) else {
+            report("安裝失敗：手環沒有回應程式清單，沒有移除任何東西。")
+            return false
+        }
 
+        if let oldFp = link.appFingerprints[packageId] {
+            // The band finished the previous try late; removing it now would undo that.
+            if isRetry { return true }
             // Mi Band 9 FW 2.3.98 ignores in-place overwrites; remove the old RPK first.
-            if let oldFp = link.appFingerprints[packageId] {
-                link.appendLog("RPK: removing previous version (\(packageId))...")
-                link.sendEncryptedCommand(MiWearProtocol.buildThirdPartyRemoveApp(packageName: packageId, fingerprint: oldFp))
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                link.appFingerprints.removeValue(forKey: packageId)
-                await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
-            }
+            await remove(packageId, fingerprint: oldFp)
+            await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
+        }
 
-            let (blob, md5) = MiWearProtocol.buildMassBlob(data: rpkData, dataType: 64)
-            link.sendEncryptedCommand(MiWearProtocol.buildRpkInstallRequest(packageId: packageId, fileSize: rpkData.count))
-            link.appendLog("RPK: waiting for rpkInstallStart...")
+        link.lastAppReply = nil
+        let (blob, md5) = MiWearProtocol.buildMassBlob(data: rpkData, dataType: 64)
+        link.sendEncryptedCommand(MiWearProtocol.buildRpkInstallRequest(packageId: packageId, fileSize: rpkData.count))
+        link.appendLog("RPK: waiting for rpkInstallStart...")
+        guard let approved = await waitForRpkApproval(timeoutNs: 10_000_000_000) else {
+            report("手環沒有回應安裝要求。")
+            return false
+        }
+        guard approved == 0 else {
+            report("手環拒絕安裝（代碼 \(approved)）。")
+            return false
+        }
 
-            guard let approved = await waitForRpkApproval(timeoutNs: 10_000_000_000) else {
-                let msg = "手環沒有回應安裝要求。"
-                link.rpkStatus = msg
-                link.appendLog(msg)
-                continue
-            }
-            guard approved == 0 else {
-                let msg = "Band rejected RPK install (cmd=\(approved))."
-                link.rpkStatus = msg
-                link.appendLog(msg)
-                continue
-            }
+        link.appendLog("RPK: approved (cmd=0). Sending DataUploadRequest...")
+        link.sendEncryptedCommand(MiWearProtocol.buildDataUploadRequest(md5: md5, fileSize: rpkData.count, dataType: 64))
+        guard await waitForDataUploadAck(timeoutNs: 8_000_000_000) else {
+            report("手環沒有回應檔案傳輸。")
+            return false
+        }
 
-            link.appendLog("RPK: approved (cmd=0). Sending DataUploadRequest...")
-            link.sendEncryptedCommand(MiWearProtocol.buildDataUploadRequest(md5: md5, fileSize: rpkData.count, dataType: 64))
+        let total = await upload(blob: blob, label: "RPK")
+        guard link.isAuthenticated else { return false }
+        let confirmed = min(link.ackCount, total)
+        let missing = link.unackedMass.count
+        link.appendLog("RPK diag: band ACKs=\(link.ackCount) for \(total) chunks, unconfirmed=\(missing)")
 
-            guard await waitForDataUploadAck(timeoutNs: 8_000_000_000) else {
-                let msg = "手環沒有回應檔案傳輸。"
-                link.rpkStatus = msg
-                link.appendLog(msg)
-                continue
-            }
+        if await waitUntilListed(packageId) { return true }
+        guard link.isAuthenticated else { return false }
+        report("手環收了檔案但沒有裝起來。大小 \(rpkData.count / 1024) KB，傳輸確認 \(confirmed)/\(total)，手環回覆：\(link.lastAppReply ?? "無")")
+        return false
+    }
 
-            let total = await upload(blob: blob, label: "RPK")
-
-            link.appendLog("RPK: upload done. Verifying on band...")
-            defer { link.appendLog("RPK diag: band ACKs=\(link.ackCount) for \(total) chunks") }
-            link.rpkStatus = "確認中…"
+    /// Unpacking takes the band a while, so keep asking instead of judging by one look.
+    private func waitUntilListed(_ packageId: String) async -> Bool {
+        link.rpkStatus = "手環安裝中，請稍候…"
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline && link.isAuthenticated {
             try? await Task.sleep(nanoseconds: 2_500_000_000)
+            // Only a list that arrives now counts.
             link.appFingerprints.removeValue(forKey: packageId)
             await refreshRpkListAndWait(timeoutNs: 5_000_000_000)
-            guard link.appFingerprints[packageId] != nil else {
-                let msg = "RPK failed: \(packageId) is not in the band app list after upload."
-                link.rpkStatus = msg
-                link.appendLog(msg)
-                continue
-            }
-            let okMsg = "RPK OK (\(total) chunks) | Apps(\(link.appFingerprints.count))"
-            link.rpkStatus = okMsg
-            link.appendLog(okMsg)
-            return
+            if link.appFingerprints[packageId] != nil { return true }
         }
+        return false
+    }
+
+    /// Only touches this project's own earlier apps.
+    private func removeOldPackages() async {
+        for name in NavilConstants.oldBandPackages {
+            if let fingerprint = link.appFingerprints[name] { await remove(name, fingerprint: fingerprint) }
+        }
+    }
+
+    private func remove(_ packageName: String, fingerprint: Data) async {
+        link.appendLog("RPK: removing \(packageName)...")
+        link.sendEncryptedCommand(MiWearProtocol.buildThirdPartyRemoveApp(packageName: packageName, fingerprint: fingerprint))
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        link.appFingerprints.removeValue(forKey: packageName)
     }
 
     /// Sends a mass blob in 512-byte chunks and returns the chunk count.
     private func upload(blob: Data, label: String) async -> Int {
         let fragSize = 512
+        // The session is opened with a window of 32 packets; stay well inside it.
+        let window = 16
+        var usesWindow = true
         let total = (blob.count + fragSize - 1) / fragSize
         link.appendLog("\(label): uploading \(total) chunks (\(blob.count)B, frag=\(fragSize)) via ch=2...")
         link.ackCount = 0
+        link.unackedMass.removeAll()
         for i in 0..<total {
             let start = i * fragSize
             let end = min(start + fragSize, blob.count)
@@ -170,14 +178,29 @@ final class MiBandRpkInstaller {
             while link.hasPendingWrites && link.isAuthenticated {
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
+            if usesWindow, !(await waitForAcks(atMost: window, seconds: 4)) {
+                // This band does not confirm every packet, so fall back to pacing alone.
+                usesWindow = false
+                link.appendLog("\(label) diag: ACKs stalled at chunk \(i + 1), pacing only")
+            }
             guard link.isAuthenticated else { break }
             if i == 0 || (i + 1) % 10 == 0 || i == total - 1 {
-                link.rpkStatus = "Uploading \(i + 1)/\(total)..."
+                link.rpkStatus = "傳送中 \(i + 1)/\(total)…"
                 link.appendLog("\(label): chunk \(i + 1)/\(total)")
             }
             try? await Task.sleep(nanoseconds: 90_000_000)
         }
+        if usesWindow { _ = await waitForAcks(atMost: 0, seconds: 4) }
         return total
+    }
+
+    private func waitForAcks(atMost limit: Int, seconds: TimeInterval) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while link.unackedMass.count > limit {
+            guard link.isAuthenticated, Date() < deadline else { return false }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return true
     }
 
     // MARK: - Watchface

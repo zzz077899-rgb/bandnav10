@@ -11,7 +11,7 @@ on:
           - macos-latest
           - macos-15-intel
   push:
-    branches: [main, band-redesign]
+    branches: [main, band-redesign, band-install-fix]
     tags:
       - 'v*'
 
@@ -31,6 +31,7 @@ jobs:
           V=$(sed -nE 's/.*"versionName": "([^"]+)".*/\1/p' band-app/src/manifest.json)
           grep -q "bandAppVersion = \"$V\"" ios/Services/NavilConstants.swift
           unzip -p ios/Resources/navil.rpk manifest.json | grep -q "\"$V\""
+          python3 band-app/scripts/check_rpk.py ios/Resources/navil.rpk
 
       - name: Install XcodeGen
         run: brew install xcodegen

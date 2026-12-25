@@ -28,7 +28,9 @@
 金鑰等於手環的密碼，只存在 iPhone，不要上傳。`band-app/sign/` 是手環程式的簽名金鑰，也不要上傳。
 
 ## 重新編譯手環程式
-`cd band-app && npm install && npx aiot build`（改圖片或顏色先跑 `python3 scripts/make_assets.py`），再把 `dist/*.rpk` 複製成 `ios/Resources/navil.rpk`。
+先把簽章放回 `band-app/sign/release/`（`private.pem`、`certificate.pem`）。沒放的話，編譯工具會改用內建的公用簽章，而且不報錯。
+
+`cd band-app && npm install && npx aiot release`（改圖片或顏色先跑 `python3 scripts/make_assets.py`），再把 `dist/*.rpk` 複製成 `ios/Resources/navil.rpk`，用 `python3 band-app/scripts/check_rpk.py ios/Resources/navil.rpk` 檢查簽章和大小（上限 90 KB）。
 
 ## 限制
 - 不是 Google 的路線。機車用 Valhalla，單車、汽車和步行用 OSRM，圖資是 OpenStreetMap，沒有即時路況；機車待轉、禁行機車請以現場標誌為準。

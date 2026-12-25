@@ -44,6 +44,10 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private var writeQueue: [Data] = []
     /// Band ACKs seen since the RPK installer last reset it.
     var ackCount = 0
+    /// Upload packets sent but not confirmed by the band yet.
+    var unackedMass = Set<UInt8>()
+    /// The band's last reply about apps that is neither the list nor the start approval.
+    var lastAppReply: String?
     var hasPendingWrites: Bool { !writeQueue.isEmpty }
     private var sessionKeys: MiWearProtocol.SessionKeys?
     private var phoneNonce = Data()
@@ -368,6 +372,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         sessionKeys = nil
         rxBuffer = Data()
         writeQueue.removeAll()
+        unackedMass.removeAll()
     }
 
     /// A saved key goes stale when the band is paired again, so the second and last try uses
@@ -430,8 +435,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     }
 
     func installBundledRpk() async {
-        await installer.install()
-        guard rpkStatus?.hasPrefix("RPK OK") == true else { return }
+        let rpkInstalled = await installer.install()
+        guard rpkInstalled else { return }
         UserDefaults.standard.set(NavilConstants.bandAppVersion, forKey: NavilConstants.bandAppInstalledKey)
         launchBandApp()
         rpkStatus = "手環程式已安裝。在手環的應用列表找「手環導航」"
@@ -469,8 +474,10 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     /// Sends one unencrypted fragment on the Mass channel (RPK upload).
     func sendMassPacket(_ packet: Data) {
+        let seq = nextSeq()
+        unackedMass.insert(seq)
         writeRaw(MiWearProtocol.encodeDataFrame(
-            seq: nextSeq(),
+            seq: seq,
             channel: MiWearProtocol.chMass,
             opcode: MiWearProtocol.opPlain,
             payload: packet
@@ -507,6 +514,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private func handleIncomingFrame(_ frame: MiWearProtocol.Frame) {
         if frame.type == MiWearProtocol.pktAck {
             ackCount += 1
+            unackedMass.remove(frame.seq)
             return
         }
         if isInstallingRpk && frame.type != MiWearProtocol.pktData {
@@ -615,6 +623,9 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 return
             }
             if cmd.firstVarint(1) == 20, let rpkMsg = cmd.firstBytes(22).map(MiWearProtocol.parsePb) {
+                if isInstallingRpk, rpkMsg.firstBytes(1) == nil, rpkMsg.firstBytes(3) == nil {
+                    lastAppReply = String(hex(decoded).prefix(60))
+                }
                 if let rpkList = rpkMsg.firstBytes(1).map(MiWearProtocol.parsePb) {
                     // Replaces the old list: pairing the band again wipes its apps.
                     var installed: [String: Data] = [:]

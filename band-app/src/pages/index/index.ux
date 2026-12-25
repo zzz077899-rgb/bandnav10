@@ -51,7 +51,11 @@
         </div>
       </div>
       <div class="map-speed">
-        <image if="{{limitSrc}}" class="limit" src="{{limitSrc}}"></image>
+        <div if="{{limitText}}" class="limit">
+          <div class="limit-face">
+            <text class="{{limitClass}}">{{limitText}}</text>
+          </div>
+        </div>
         <text class="{{speedClass}}">{{speed}}</text>
         <text if="{{speed.length < 3}}" class="unit">km/h</text>
       </div>
@@ -80,7 +84,11 @@
         </div>
       </div>
       <div class="turn-speed">
-        <image if="{{limitSrc}}" class="limit" src="{{limitSrc}}"></image>
+        <div if="{{limitText}}" class="limit">
+          <div class="limit-face">
+            <text class="{{limitClass}}">{{limitText}}</text>
+          </div>
+        </div>
         <text class="{{speedClass}}">{{speed}}</text>
         <text if="{{speed.length < 3}}" class="unit">km/h</text>
       </div>
@@ -118,7 +126,11 @@
       </div>
       <text class="near-street">{{street}}</text>
       <div class="near-speed">
-        <image if="{{limitSrc}}" class="limit" src="{{limitSrc}}"></image>
+        <div if="{{limitText}}" class="limit">
+          <div class="limit-face">
+            <text class="{{limitClass}}">{{limitText}}</text>
+          </div>
+        </div>
         <text class="{{speedClass}}">{{speed}}</text>
         <text if="{{speed.length < 3}}" class="unit-light">km/h</text>
       </div>
@@ -272,6 +284,10 @@ function toGlyphs(text, prefix) {
   for (let i = 0; i < keys.length; i++) {
     if (set.w[keys[i]]) {
       out.push({ src: `/common/digits/${prefix}_${keys[i]}.png`, w: set.w[keys[i]], h: set.h })
+    } else if (set.from && GLYPHS[set.from].w[keys[i]]) {
+      // The same digit in another size: one picture, scaled.
+      const big = GLYPHS[set.from]
+      out.push({ src: `/common/digits/${set.from}_${keys[i]}.png`, w: Math.round(big.w[keys[i]] * set.scale), h: Math.round(big.h * set.scale) })
     }
   }
   return out
@@ -319,7 +335,8 @@ export default {
     dots: [],
     eta: '',
     speedClass: 'speed',
-    limitSrc: '',
+    limitText: '',
+    limitClass: 'limit-num',
     hazardSrc: '',
     hazardText: '',
     dest: '',
@@ -424,7 +441,8 @@ export default {
         this.leftGlyphs = toGlyphs(msg.left || '', 'n')
         this.leftKm = msg.leftKm ? msg.leftKm + ' 公里' : ''
         const limit = Number(msg.limit) || 0
-        this.limitSrc = (limit >= 10 && limit <= 120 && limit % 10 === 0) ? `/common/signs/limit_${limit}.png` : ''
+        this.limitText = (limit >= 10 && limit <= 120 && limit % 10 === 0) ? String(limit) : ''
+        this.limitClass = limit >= 100 ? 'limit-num3' : 'limit-num'
         this.speedClass = (limit && Number(this.speed) > limit) ? 'speed-over' : 'speed'
         this.hazardSrc = (msg.hazard === 'cam' || msg.hazard === 'sig') ? `/common/signs/${msg.hazard}.png` : ''
         this.hazardText = msg.hazardIn ? String(msg.hazardIn) : ''
@@ -1106,6 +1124,30 @@ export default {
   width: 44px;
   height: 44px;
   margin-right: 8px;
+  border-radius: 22px;
+  background-color: #c4554d;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.limit-face {
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  background-color: #e4e7e8;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.limit-num {
+  color: #000000;
+  font-size: 23px;
+  font-weight: bold;
+}
+.limit-num3 {
+  color: #000000;
+  font-size: 18px;
+  font-weight: bold;
 }
 .clock {
   margin-left: 56px;

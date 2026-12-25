@@ -22,10 +22,10 @@ for folder in ('digits', 'arrows', 'arrows_big', 'arrows_land', 'signs', 'cards'
     shutil.rmtree(OUT / folder, ignore_errors=True)
 
 
-def save(im, path):
+def save(im, path, colors=8):
     path = OUT / path
     path.parent.mkdir(parents=True, exist_ok=True)
-    im.quantize(64, method=Image.Quantize.FASTOCTREE).save(path)
+    im.quantize(colors, method=Image.Quantize.FASTOCTREE).save(path, optimize=True)
 
 
 def svg(body, w, h, view=None):
@@ -57,21 +57,22 @@ for name, path in ARROWS.items():
     def draw(color, size):
         return svg(f'<g fill="none" stroke="{color}" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">{path}</g>',
                    size, size, '0 0 100 100')
-    save(draw(ACCENT, 92), f'arrows/{name}.png')
+    # Shown at 150 px on the turn page, so it keeps smoother edges.
+    save(draw(ACCENT, 92), f'arrows/{name}.png', 32)
     save(draw(LIGHT, 164), f'arrows_big/{name}.png')
     save(draw(ACCENT, 92).rotate(-90), f'arrows_land/{name}.png')
 save(svg(pin(ACCENT), 92, 92, '0 0 100 100'), 'arrows/arrive.png')
 save(svg(pin(ACCENT), 92, 92, '0 0 100 100').rotate(-90), 'arrows_land/arrive.png')
-save(svg(pin(ACCENT), 128, 128, '0 0 100 100'), 'pin.png')
+save(svg(pin(ACCENT), 128, 128, '0 0 100 100'), 'pin.png', 32)
 save(svg(f'<path fill="{ACCENT}" stroke="{ACCENT}" stroke-width="4" stroke-linejoin="round" d="M22 4 L40 43 L22 34 L4 43 Z"/>', 44, 48), 'logo.png')
 
 # --- digits ----------------------------------------------------------------------------------
 glyphs = {}
 
 
-def digits(prefix, size, height, base, color, units=()):
+def digits(prefix, size, height, base, color, units=(), source=None):
     font = ImageFont.truetype(str(HERE / 'BarlowCondensed-SemiBold.ttf'), size)
-    items = [(c, c, font, color) for c in '0123456789']
+    items = [] if source else [(c, c, font, color) for c in '0123456789']
     if units:
         small = ImageFont.truetype(str(HERE / 'BarlowCondensed-SemiBold.ttf'), round(size * 0.42))
         items += [('dot', '.', font, color)] + [(u, u, small, units[1]) for u in units[0]]
@@ -84,10 +85,12 @@ def digits(prefix, size, height, base, color, units=()):
         save(im, f'digits/{prefix}_{key}.png')
         table[key] = w
     glyphs[prefix] = {'h': height, 'w': table}
+    if source:
+        glyphs[prefix].update({'from': source[0], 'scale': round(size / source[1], 4)})
 
 
 digits('n', 66, 52, 49, LIGHT, (('m', 'km'), GREY))
-digits('t', 104, 84, 79, LIGHT, (('m', 'km'), '#C6CBD2'))
+digits('t', 104, 84, 79, LIGHT, (('m', 'km'), '#C6CBD2'), source=('h', 156))
 digits('h', 156, 116, 112, LIGHT)
 digits('a', 156, 116, 112, ACCENT)
 (OUT / 'glyphs.js').write_text('// Written by scripts/make_assets.py\nexport default ' + json.dumps(glyphs) + '\n')
@@ -97,16 +100,8 @@ save(svg(f'<path fill="{CARD}" d="M0 98 A98 98 0 0 1 196 98 V152 A32 32 0 0 1 16
 save(svg('<defs><clipPath id="c"><rect y="-88" width="196" height="196" rx="98"/></clipPath></defs>'
          f'<rect width="196" height="196" rx="32" fill="{CARD}" clip-path="url(#c)"/>', 196, 108), 'cards/bottom.png')
 
-# --- road signs ------------------------------------------------------------------------------
-sign_font = {n: ImageFont.truetype(str(HERE / 'BarlowCondensed-SemiBold.ttf'), s * 4) for n, s in ((2, 29), (3, 24))}
-for limit in range(10, 121, 10):
-    im = Image.new('RGBA', (184, 184), RED + '00')
-    d = ImageDraw.Draw(im)
-    d.ellipse((2, 2, 181, 181), fill=RED)
-    d.ellipse((24, 24, 159, 159), fill=LIGHT)
-    d.text((92, 92), str(limit), font=sign_font[len(str(limit))], fill='#000000', anchor='mm')
-    save(im.resize((46, 46), Image.LANCZOS), f'signs/limit_{limit}.png')
+# --- camera and traffic light (the speed limit sign is drawn in index.ux) ------------------------------------------------------------------------------
 save(svg(f'<path fill="{AMBER}" d="M3 8 h5 l2 -3 h8 l2 3 h5 a2 2 0 0 1 2 2 v11 a2 2 0 0 1 -2 2 h-22 a2 2 0 0 1 -2 -2 v-11 a2 2 0 0 1 2 -2 Z"/>'
-         '<circle cx="14" cy="15" r="4.500" fill="none" stroke="#17191C" stroke-width="2.500"/>', 28, 28), 'signs/cam.png')
+         '<circle cx="14" cy="15" r="4.500" fill="none" stroke="#17191C" stroke-width="2.500"/>', 28, 28), 'signs/cam.png', 64)
 save(svg(f'<rect x="8" y="1" width="12" height="26" rx="6" fill="{GREY}"/>'
-         f'<circle cx="14" cy="7" r="3" fill="{RED}"/><circle cx="14" cy="14" r="3" fill="{AMBER}"/><circle cx="14" cy="21" r="3" fill="#3F7F70"/>', 28, 28), 'signs/sig.png')
+         f'<circle cx="14" cy="7" r="3" fill="{RED}"/><circle cx="14" cy="14" r="3" fill="{AMBER}"/><circle cx="14" cy="21" r="3" fill="#3F7F70"/>', 28, 28), 'signs/sig.png', 64)
