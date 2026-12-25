@@ -1,3 +1,4 @@
+import Combine
 import CoreLocation
 import UIKit
 
@@ -8,6 +9,8 @@ final class BandStreamController {
     private let navEngine: NavigationEngine
     private let bleManager: MiBandBLEManager
 
+    private var tripObserver: AnyCancellable?
+    private var idleSince: Date?
     private var wasStreaming = false
     private var mapSent = false
     private var lastShortVibrateKey: String?
@@ -22,6 +25,12 @@ final class BandStreamController {
     init(navEngine: NavigationEngine, bleManager: MiBandBLEManager) {
         self.navEngine = navEngine
         self.bleManager = bleManager
+        // One connection attempt when a trip starts, and a real disconnect the moment it ends.
+        tripObserver = navEngine.$isNavigating.removeDuplicates().dropFirst().sink { [weak bleManager] navigating in
+            Task { @MainActor in
+                if navigating { bleManager?.connectDirectly() } else { bleManager?.endSession() }
+            }
+        }
     }
 
     private var orientation: String {
@@ -41,6 +50,7 @@ final class BandStreamController {
 
     private func tick() async {
         guard !bleManager.isInstallingRpk else { return }
+        releaseIfIdle()
 
         let freeRide = UserDefaults.standard.bool(forKey: "hud_without_route")
             && navEngine.userLocation != nil
@@ -63,11 +73,26 @@ final class BandStreamController {
         }
     }
 
+    /// Connected by hand and then forgotten: hand the band back to Mi Fitness.
+    private func releaseIfIdle() {
+        let inUse = navEngine.isNavigating || UserDefaults.standard.bool(forKey: "hud_without_route")
+        guard bleManager.isAuthenticated, !inUse else {
+            idleSince = nil
+            return
+        }
+        let since = idleSince ?? Date()
+        idleSince = since
+        if Date().timeIntervalSince(since) > 120 {
+            idleSince = nil
+            bleManager.appendLog("2 分鐘沒有使用，自動放開手環")
+            bleManager.endSession()
+        }
+    }
+
     private func streamNavigation() async {
         guard bleManager.isAuthenticated else {
-            // The band may have closed Navil meanwhile, so open it again once reconnected.
+            // The band may have closed the app meanwhile, so open it again once the user reconnects.
             wasStreaming = false
-            bleManager.connectDirectly()
             return
         }
         await launchBandAppIfNeeded()

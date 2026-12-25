@@ -183,7 +183,7 @@ struct NavigationTabView: View {
     }
 
     private var bandStatus: some View {
-        Button { bleManager.connectDirectly(userInitiated: true) } label: {
+        Button { bleManager.connectDirectly() } label: {
             HStack(spacing: 9) {
                 Image(systemName: bleManager.isAuthenticated ? "checkmark.circle.fill" : "applewatch.slash")
                     .foregroundStyle(bleManager.isAuthenticated ? Color.signTint : Color.warning)

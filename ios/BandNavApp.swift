@@ -20,6 +20,10 @@ struct BandNavApp: App {
                     if phase != .inactive {
                         navEngine.setForeground(phase == .active)
                     }
+                    if phase == .background, !navEngine.isNavigating,
+                       !UserDefaults.standard.bool(forKey: "hud_without_route") {
+                        bleManager.endSession()
+                    }
                 }
                 #if DEBUG
                 .task { await prepareScreenshot() }

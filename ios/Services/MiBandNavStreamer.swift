@@ -21,10 +21,7 @@ final class MiBandNavStreamer {
         vibrateMode: String? = nil,
         orientation: String = "portrait"
     ) {
-        guard link.isAuthenticated, !link.isInstallingRpk, !isSendingFrame else {
-            if !link.isAuthenticated { link.connectDirectly() }
-            return
-        }
+        guard link.isAuthenticated, !link.isInstallingRpk, !isSendingFrame else { return }
         guard let fp = link.appFingerprints[packageName] else {
             link.sendEncryptedCommand(MiWearProtocol.buildCommand(type: 20, subtype: 0))
             link.appendLog("Fetching fingerprint for \(packageName)...")

@@ -43,7 +43,7 @@ struct BandSetupTabView: View {
                 Section {
                     Toggle("偽裝成 Android", isOn: $identifyAsAndroid).tint(.signGreen)
                 } footer: {
-                    Text("平常保持關閉。手環上找不到「手環導航」時才打開，然後重新連線。")
+                    Text("請保持關閉。打開後可能弄亂手環和這支 iPhone 的配對，讓小米運動健康也連不上。")
                 }
                 .listRowBackground(Color.panel)
 
@@ -97,7 +97,7 @@ private struct DeviceSearchView: View {
                     bleManager.isScanning ? bleManager.stopScan() : bleManager.startScan()
                 }
             } footer: {
-                Text("先到 iPhone「設定」把藍牙關閉再打開，並完全關閉小米運動健康。")
+                Text("搜尋不到時，代表手環可能正連著小米運動健康或其他裝置。")
             }
             .listRowBackground(Color.panel)
 
@@ -117,6 +117,7 @@ private struct DeviceSearchView: View {
         .background(Color.ground)
         .navigationTitle("找不到手環")
         .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { if bleManager.isScanning { bleManager.disconnect() } }
     }
 }
 

@@ -76,14 +76,21 @@ struct BandHomeTabView: View {
             } else if bleManager.pairingInfo == nil {
                 Button("選擇小米運動健康資料夾") { showFolderPicker = true }.buttonStyle(MainButtonStyle())
                 note("只要一次。選「我的 iPhone」裡的 Mi Fitness，用來讀取手環金鑰。金鑰只留在這支手機。")
+            } else if bleManager.isLinkActive {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 54)
             } else {
                 if bleManager.devices.count > 1 {
                     ForEach(bleManager.devices) { device in
-                        Button(device.name) { bleManager.connect(to: device) }.buttonStyle(QuietButtonStyle())
+                        Button(device.name) { bleManager.connect(to: device) }.buttonStyle(QuietButtonStyle(fill: .panel))
                     }
                 }
-                Button("連線") { bleManager.connectDirectly(userInitiated: true) }.buttonStyle(MainButtonStyle())
-                note("一直找不到時，先打開小米運動健康讓手環連上，再回來按連線。")
+                Button("連線") { bleManager.connectDirectly() }.buttonStyle(MainButtonStyle())
+                note("按了才會連線。結束導航、離開 App 或閒置 2 分鐘，都會自動放開手環。")
+            }
+            if bleManager.isLinkActive || bleManager.isScanning {
+                Button("中斷手環連線") { bleManager.disconnect() }
+                    .buttonStyle(QuietButtonStyle(fill: .panel, label: .warning))
+                    .disabled(bleManager.isInstallingRpk)
             }
             if let status = bleManager.rpkStatus { note(status) }
         }
@@ -122,13 +129,6 @@ struct BandHomeTabView: View {
                     .contentShape(Rectangle())
                 }
                 .disabled(bleManager.isInstallingRpk)
-                Divider().overlay(Color.hairline)
-                Button(role: .destructive) { bleManager.disconnect() } label: {
-                    HStack { Text("中斷連線"); Spacer() }
-                        .foregroundStyle(Color.warning)
-                        .frame(minHeight: 56)
-                        .contentShape(Rectangle())
-                }
             }
         }
         .buttonStyle(.plain)

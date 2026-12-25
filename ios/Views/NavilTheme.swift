@@ -61,12 +61,15 @@ struct MainButtonStyle: ButtonStyle {
 }
 
 struct QuietButtonStyle: ButtonStyle {
+    var fill: Color = .well
+    var label: Color = .ink
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.ink)
+            .foregroundStyle(label)
             .frame(maxWidth: .infinity, minHeight: 48)
-            .background(Color.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

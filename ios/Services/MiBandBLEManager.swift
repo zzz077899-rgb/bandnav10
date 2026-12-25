@@ -5,8 +5,11 @@ import Security
 import UIKit
 
 /// Native iOS BLE V2 client for Xiaomi Smart Band 10 (`FE95` -> `005E` RX notify / `005F` TX write).
-/// Auto-connects directly to an already-paired Mi Band 10 via `retrieveConnectedPeripherals`
-/// using the `encryptKey` read from the user-selected `Mi Fitness` folder (zero manual MAC/token).
+///
+/// The band serves one app at a time, so holding or chasing the link locks Mi Fitness out. Hence:
+/// - a connection starts only from a tap or when a trip starts, never by itself in the background;
+/// - every connection attempt has a deadline, and two failed handshakes end the attempt for good;
+/// - a dropped link stays dropped, and ending a trip closes it.
 @MainActor
 final class MiBandBLEManager: NSObject, ObservableObject {
     @Published var bluetoothState: String = "Checking..."
@@ -26,7 +29,11 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     private var centralManager: CBCentralManager!
     private var peripherals: [UUID: CBPeripheral] = [:]
-    private var activePeripheral: CBPeripheral?
+    private var activePeripheral: CBPeripheral? {
+        didSet { isLinkActive = activePeripheral != nil }
+    }
+    /// True from the first connection attempt until the link is let go.
+    @Published private(set) var isLinkActive = false
     private var charRx5E: CBCharacteristic?
     private var charTx5F: CBCharacteristic?
 
@@ -41,15 +48,13 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     private var candidateKeys: [String] = []
     private var isReadingKeys = false
     private var autoScan: Task<Void, Never>?
-    /// Consecutive handshakes the band left unanswered.
-    private var silentHandshakes = 0
-    private var isReauthenticating = false
-    /// Set after no key matched, so background retries do not hammer the band.
-    private var keyRejected = false
+    /// Handshakes that failed since the last tap or trip start.
+    private var failedHandshakes = 0
+    static let maxHandshakes = 2
+    /// Changes whenever the user connects or disconnects, so an older retry gives up.
+    private var attemptId = 0
     private var txSeq: UInt8 = 2
-    private var handshakeTimeout: Task<Void, Never>?
-    /// Overrides the "偽裝成 Android" setting while revealing a freshly installed app.
-    private var forceAndroid = false
+    private var deadline: Task<Void, Never>?
     private var authStage: AuthStage = .idle
     // Persisted: Mi Band 10 does not answer the app list (20/0) while we identify as
     // Android, so streaming in that mode relies on fingerprints learned as iOS.
@@ -77,21 +82,22 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     override init() {
         super.init()
+        // Older versions could leave this on, which may upset the band's pairing with this iPhone.
+        if !UserDefaults.standard.bool(forKey: "android_mode_reset") {
+            UserDefaults.standard.set(false, forKey: "identify_as_android")
+            UserDefaults.standard.set(true, forKey: "android_mode_reset")
+        }
         centralManager = CBCentralManager(delegate: self, queue: nil)
     }
 
-    // MARK: - Zero-Input Folder Auto-Connect
+    // MARK: - Key
 
-    func loadSavedMiFitnessFolderAndConnect() {
+    /// Loads the key only. Opening the app never touches the band.
+    private func loadSavedKey() {
+        guard candidateKeys.isEmpty else { return }
         if let info = MiFitnessKeyReader.loadManualKey(), let keyHex = info.encryptKeyHex {
             pairingInfo = info
             candidateKeys = [keyHex]
-            appendLog("使用已儲存的金鑰")
-            connectDirectly()
-        } else if let url = MiFitnessKeyReader.resolveSavedFolderURL() {
-            applyMiFitnessFolder(url: url)
-        } else {
-            appendLog("請到「設定」選擇小米運動健康資料夾")
         }
     }
 
@@ -104,14 +110,22 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         pairingInfo = info
         candidateKeys = [keyHex]
         appendLog("已儲存手動輸入的金鑰")
-        connectDirectly(userInitiated: true)
+        connectDirectly()
         return true
     }
 
+    /// Picked by the user, so it also connects.
     func applyMiFitnessFolder(url: URL) {
+        MiFitnessKeyReader.clearManualKey()
+        candidateKeys = []
+        failedHandshakes = 0
+        attemptId += 1
+        readFolder(url, thenConnectAs: attemptId)
+    }
+
+    private func readFolder(_ url: URL, thenConnectAs attempt: Int) {
         guard !isReadingKeys else { return }
         isReadingKeys = true
-        keyRejected = false
         connectionStatus = "讀取金鑰中…"
         appendLog("正在讀取小米運動健康資料夾…")
         Task { @MainActor in
@@ -124,7 +138,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 pairingInfo = info
                 candidateKeys = info.candidateKeys
                 appendLog("找到 \(info.candidateKeys.count) 組候選金鑰，連上手環後會自動比對")
-                connectDirectly(userInitiated: true)
+                if attempt == attemptId { openLink() } else { connectionStatus = "手環未連線" }
             case .failure(let error):
                 connectionStatus = "找不到金鑰"
                 appendLog("讀取資料夾失敗：\(error.localizedDescription)")
@@ -132,46 +146,42 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         }
     }
 
-    /// Grabs the already-paired Mi Band 10 straight from iOS without asking for a MAC address!
-    /// `userInitiated` restarts an attempt that is stuck instead of ignoring the tap.
-    func connectDirectly(userInitiated: Bool = false) {
-        if userInitiated {
-            keyRejected = false
-            if isAuthenticated {
-                appendLog("手環已經連線")
-                return
-            }
-            if let stuck = activePeripheral { drop(stuck) }
-        }
-        guard !keyRejected, !isReadingKeys else { return }
-        guard centralManager.state == .poweredOn else {
-            appendLog("Bluetooth is not on (\(bluetoothState))")
+    // MARK: - Connecting
+
+    /// Only for a tap or the start of a trip. Never call this from a loop or a callback.
+    func connectDirectly() {
+        guard !isAuthenticated else { return }
+        if isLinkActive || autoScan != nil || isReadingKeys {
+            appendLog("已經在連線中")
             return
         }
-        // The stream loop calls this every tick: do not restart an attempt that is already running.
-        if let p = activePeripheral, p.state != .disconnected { return }
+        failedHandshakes = 0
+        attemptId += 1
+        openLink()
+    }
+
+    private func openLink() {
+        guard centralManager.state == .poweredOn else {
+            connectionStatus = "藍牙\(bluetoothState)"
+            appendLog("藍牙\(bluetoothState)，沒有連線")
+            return
+        }
+        guard activePeripheral == nil else { return }
+        loadSavedKey()
         guard !candidateKeys.isEmpty else {
             if let url = MiFitnessKeyReader.resolveSavedFolderURL() {
-                applyMiFitnessFolder(url: url)
+                readFolder(url, thenConnectAs: attemptId)
                 return
             }
             connectionStatus = "請先選擇小米運動健康資料夾"
-            appendLog("Select the Mi Fitness folder first to read the encryptKey.")
             return
         }
 
         let connected = centralManager.retrieveConnectedPeripherals(withServices: [svcFE95, svcBattery, svcDevInfo])
         // Never fall back to "any" device: earbuds and watches expose the same battery service.
-        if let band = connected.first(where: { Self.isBandName($0.name ?? "") }) {
-            appendLog("Found a band paired with iOS: \(band.name ?? "Xiaomi Band")")
+        if let band = connected.first(where: { Self.isBandName($0.name ?? "") }) ?? lastBand() {
             connect(peripheral: band)
-        } else if let band = lastBand() {
-            // A bonded band often stops advertising, so a scan would never find it.
-            appendLog("Reconnecting to the last used band...")
-            connect(peripheral: band)
-            scanIfNotConnected(band, afterNs: 12_000_000_000)
         } else {
-            if autoScan != nil && !userInitiated { return }
             scanAndConnect()
         }
     }
@@ -188,24 +198,13 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         return centralManager.retrievePeripherals(withIdentifiers: [id]).first
     }
 
-    /// Also scan if the band is slow to answer. The connect request stays pending, so
-    /// CoreBluetooth still connects by itself once the band is reachable again.
-    private func scanIfNotConnected(_ band: CBPeripheral, afterNs: UInt64) {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: afterNs)
-            guard let self, self.activePeripheral === band, band.state != .connected else { return }
-            self.appendLog("Last used band has not answered yet, scanning too...")
-            self.startScan()
-        }
-    }
-
     /// First connection, or the band is not linked to iOS: look for it and connect by itself.
     private func scanAndConnect() {
         autoScan?.cancel()
         appendLog("iPhone 目前沒有連著手環，開始搜尋")
         startScan()
         autoScan = Task { @MainActor [weak self] in
-            defer { self?.autoScan = nil }
+            defer { if !Task.isCancelled { self?.autoScan = nil } }
             for second in 1...20 {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard !Task.isCancelled, let self, self.activePeripheral == nil else { return }
@@ -213,7 +212,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
                 guard second >= 4, let only = self.devices.first else { continue }
                 if self.devices.count == 1 {
                     self.appendLog("找到 \(only.name)，自動連線")
-                    self.connect(to: only)
+                    if let band = self.peripherals[only.id] { self.connect(peripheral: band) }
                 } else {
                     self.stopScan()
                     self.connectionStatus = "附近有 \(self.devices.count) 支手環，請選一支"
@@ -252,41 +251,110 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     }
 
     func connect(to device: DiscoveredBandDevice) {
-        guard let peripheral = peripherals[device.id] else { return }
-        keyRejected = false
-        stopScan()
+        guard let peripheral = peripherals[device.id], !isLinkActive else { return }
+        failedHandshakes = 0
+        attemptId += 1
+        autoScan?.cancel()
+        autoScan = nil
         connect(peripheral: peripheral)
     }
 
     private func connect(peripheral: CBPeripheral) {
         stopScan()
-        if let pending = activePeripheral, pending !== peripheral {
-            centralManager.cancelPeripheralConnection(pending)
-        }
         activePeripheral = peripheral
         peripheral.delegate = self
-        authStage = .idle
-        isAuthenticated = false
-        sessionKeys = nil
-        rxBuffer = Data()
-        writeQueue.removeAll()
-        connectionStatus = "連線中…"
-        centralManager.connect(peripheral, options: nil)
-        appendLog("Connecting to \(peripheral.name ?? "Mi Band 10")...")
-    }
-
-    func disconnect() {
-        guard let peripheral = activePeripheral else { return }
-        drop(peripheral)
-        connectionStatus = "手環未連線"
-        appendLog("Disconnected by user.")
-    }
-
-    /// Cancels without auto-reconnect: callbacks for anything but `activePeripheral` are ignored.
-    private func drop(_ peripheral: CBPeripheral) {
-        activePeripheral = nil
-        centralManager.cancelPeripheralConnection(peripheral)
         resetLink()
+        connectionStatus = "連線中…"
+        appendLog("開始連線：\(peripheral.name ?? "手環")")
+        centralManager.connect(peripheral, options: nil)
+        // Without a deadline iOS keeps the request forever and takes the band from Mi Fitness later.
+        startDeadline(for: peripheral)
+    }
+
+    /// One deadline from the first request until the band has accepted the key.
+    private func startDeadline(for peripheral: CBPeripheral) {
+        deadline?.cancel()
+        deadline = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            guard !Task.isCancelled, let self, self.activePeripheral === peripheral, !self.isAuthenticated else { return }
+            if peripheral.state == .connected {
+                self.handshakeFailed("手環沒有回應驗證")
+            } else {
+                self.closeLink(status: "連不到手環")
+                self.appendLog("15 秒內連不到手環，已取消連線要求")
+            }
+        }
+    }
+
+    /// Lets go of the band, tries once more after a pause, and then stops until the user taps.
+    private func handshakeFailed(_ reason: String) {
+        failedHandshakes += 1
+        appendLog("\(reason)（第 \(failedHandshakes) 次）")
+        guard failedHandshakes < Self.maxHandshakes else {
+            closeLink(status: "驗證失敗，已停止連線")
+            appendLog("失敗 \(failedHandshakes) 次，已停止並放開手環。不會再自動重試")
+            return
+        }
+        closeLink(status: "準備再試一次…")
+        let attempt = attemptId
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard let self, self.attemptId == attempt else { return }
+            self.openLink()
+        }
+    }
+
+    /// The user's "disconnect" button. Also cancels searches, pending requests and retries.
+    func disconnect() {
+        attemptId += 1
+        autoScan?.cancel()
+        autoScan = nil
+        closeLink(status: "已中斷手環連線")
+    }
+
+    /// Ends a trip: puts the band back on standby, then releases Bluetooth even if the app is
+    /// about to be suspended.
+    func endSession() {
+        guard !isInstallingRpk else { return }
+        // First of all, so a retry that is waiting its turn gives up too.
+        attemptId += 1
+        guard isLinkActive || autoScan != nil else { return }
+        let attempt = attemptId
+        let app = UIApplication.shared
+        var background = UIBackgroundTaskIdentifier.invalid
+        background = app.beginBackgroundTask { app.endBackgroundTask(background) }
+        Task { @MainActor in
+            if isAuthenticated {
+                writeQueue.removeAll()
+                streamer.sendNavIdle()
+                for _ in 0..<20 where hasPendingWrites { try? await Task.sleep(nanoseconds: 50_000_000) }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+            if attempt == attemptId {
+                disconnect()
+                try? await Task.sleep(nanoseconds: 600_000_000)
+            }
+            app.endBackgroundTask(background)
+        }
+    }
+
+    /// The only way a link ends from our side. Nothing here or in the callbacks reconnects.
+    private func closeLink(status: String) {
+        deadline?.cancel()
+        deadline = nil
+        if isScanning { stopScan() }
+        if let peripheral = activePeripheral {
+            if peripheral.state == .connected, let rx = charRx5E {
+                peripheral.setNotifyValue(false, for: rx)
+            }
+            activePeripheral = nil
+            centralManager.cancelPeripheralConnection(peripheral)
+            appendLog("已放開手環的藍牙連線")
+        }
+        charRx5E = nil
+        charTx5F = nil
+        resetLink()
+        connectionStatus = status
     }
 
     private func resetLink() {
@@ -298,35 +366,19 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         writeQueue.removeAll()
     }
 
-    /// A saved key goes stale when the band is paired again, so read the folder once more before giving up.
+    /// A saved key goes stale when the band is paired again, so the second and last try uses
+    /// every key in the folder.
     private func rejectKeys() {
         let tried = candidateKeys.count
         let wasSavedKey = pairingInfo?.candidateKeys.isEmpty ?? true
-        if let peripheral = activePeripheral { drop(peripheral) }
         candidateKeys = []
-        if wasSavedKey, let url = MiFitnessKeyReader.resolveSavedFolderURL() {
-            appendLog("已儲存的金鑰不符，重新讀取資料夾")
+        if wasSavedKey, MiFitnessKeyReader.resolveSavedFolderURL() != nil {
             MiFitnessKeyReader.clearManualKey()
-            applyMiFitnessFolder(url: url)
+            handshakeFailed("已儲存的金鑰不符，會改讀資料夾")
             return
         }
-        keyRejected = true
-        connectionStatus = "金鑰不符（試了 \(tried) 組）"
-        appendLog("手環已回應，但 \(tried) 組金鑰都不符")
-    }
-
-    /// A connected but silent band would otherwise stay in "驗證中…" forever.
-    /// Cancelling ends in `didDisconnectPeripheral`, which connects again.
-    private func watchHandshake(_ peripheral: CBPeripheral) {
-        handshakeTimeout?.cancel()
-        handshakeTimeout = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 15_000_000_000)
-            guard !Task.isCancelled, let self,
-                  self.activePeripheral === peripheral, !self.isAuthenticated else { return }
-            self.silentHandshakes += 1
-            self.appendLog("手環沒有回應驗證（第 \(self.silentHandshakes) 次），重新連線")
-            self.centralManager.cancelPeripheralConnection(peripheral)
-        }
+        closeLink(status: "金鑰不符（試了 \(tried) 組）")
+        appendLog("\(tried) 組金鑰都不符，已停止並放開手環")
     }
 
     // MARK: - Band App (streaming and installation)
@@ -367,43 +419,10 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     func installBundledRpk() async {
         await installer.install()
-        if rpkStatus?.hasPrefix("RPK OK") == true {
-            await revealBandApp()
-        }
-    }
-
-    /// Mi Band 9 FW 2.3.98 does not open an app installed by an "iOS" phone until it has seen
-    /// one Android session, so authenticate as Android once and then switch back.
-    private func revealBandApp() async {
-        guard !UserDefaults.standard.bool(forKey: "identify_as_android") else { return }
-        rpkStatus = "正在啟用手環程式…"
-        forceAndroid = true
-        let seenAsAndroid = await reauthenticate()
-        if seenAsAndroid { try? await Task.sleep(nanoseconds: 3_000_000_000) }
-        forceAndroid = false
-        let restored = await reauthenticate()
-        guard seenAsAndroid, restored else {
-            rpkStatus = "已安裝，但啟用失敗。請把「偽裝成 Android」開關一次。"
-            appendLog(rpkStatus ?? "")
-            return
-        }
-        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        guard rpkStatus?.hasPrefix("RPK OK") == true else { return }
         launchBandApp()
-        rpkStatus = "手環程式已安裝，可以使用了"
-    }
-
-    /// Drops the link and waits for `didDisconnectPeripheral` to bring up a new session.
-    private func reauthenticate() async -> Bool {
-        guard let peripheral = activePeripheral else { return false }
-        isReauthenticating = true
-        defer { isReauthenticating = false }
-        isAuthenticated = false
-        centralManager.cancelPeripheralConnection(peripheral)
-        for _ in 0..<400 {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            if isAuthenticated { return true }
-        }
-        return false
+        rpkStatus = "手環程式已安裝。在手環的應用列表找「手環導航」"
+        if UIApplication.shared.applicationState == .background { endSession() }
     }
 
     func installBundledWatchface() async {
@@ -467,7 +486,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         guard !candidateKeys.isEmpty, charRx5E != nil, charTx5F != nil else { return }
         txSeq = 2
         authStage = .waitSessionConfig
-        connectionStatus = silentHandshakes < 2 ? "驗證中…" : "手環沒回應：到 iPhone 設定關閉藍牙再打開"
+        connectionStatus = "驗證中…"
         appendLog("BLE V2: sending SessionConfig...")
         writeRaw(MiWearProtocol.sessionConfigFrame)
     }
@@ -531,7 +550,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             }
             sessionKeys = keys
             // Experiment: once the iOS bond exists, try identifying as Android (0).
-            let asAndroid = forceAndroid || UserDefaults.standard.bool(forKey: "identify_as_android")
+            let asAndroid = UserDefaults.standard.bool(forKey: "identify_as_android")
             appendLog("BLE V2: identifying as \(asAndroid ? "Android" : "iOS")")
             let step2 = MiWearProtocol.buildAuthStep2(
                 keys: keys,
@@ -550,7 +569,9 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             guard frame.type == MiWearProtocol.pktData else { return }
             authStage = .authenticated
             isAuthenticated = true
-            silentHandshakes = 0
+            failedHandshakes = 0
+            deadline?.cancel()
+            deadline = nil
             connectionStatus = "手環已連線"
             if let id = activePeripheral?.identifier {
                 UserDefaults.standard.set(id.uuidString, forKey: Self.lastBandKey)
@@ -657,9 +678,13 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
             switch central.state {
             case .poweredOn:
                 bluetoothState = "已開啟"
-                loadSavedMiFitnessFolderAndConnect()
-            case .poweredOff: bluetoothState = "已關閉"
-            case .unauthorized: bluetoothState = "沒有權限"
+                loadSavedKey()
+            case .poweredOff:
+                bluetoothState = "已關閉"
+                linkLost("藍牙已關閉")
+            case .unauthorized:
+                bluetoothState = "沒有權限"
+                linkLost("藍牙沒有權限")
             case .unsupported: bluetoothState = "不支援"
             case .resetting: bluetoothState = "重置中"
             case .unknown: bluetoothState = "未知"
@@ -705,7 +730,6 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
         Task { @MainActor in
             guard peripheral === activePeripheral else { return }
             stopScan()
-            watchHandshake(peripheral)
             connectedDeviceName = peripheral.name ?? "Xiaomi Band"
             connectionStatus = "讀取手環服務…"
             discoveredServices.removeAll()
@@ -718,30 +742,32 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         Task { @MainActor in
             guard peripheral === activePeripheral else { return }
-            appendLog("Connection failed: \(error?.localizedDescription ?? "unknown")")
-            activePeripheral = nil
-            resetLink()
-            connectionStatus = "連線失敗"
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            if activePeripheral == nil { connectDirectly() }
+            appendLog("連線失敗：\(error?.localizedDescription ?? "原因不明")")
+            closeLink(status: "連線失敗")
         }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         Task { @MainActor in
-            // Disconnects we asked for have already cleared `activePeripheral`.
-            guard peripheral === activePeripheral else { return }
-            appendLog("Band disconnected: \(error?.localizedDescription ?? "no error")")
-            resetLink()
-            connectionStatus = "手環未連線"
-            // The band needs a moment to close the old session before it answers a new handshake.
-            if isReauthenticating || silentHandshakes > 0 {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard peripheral === activePeripheral, peripheral.state == .disconnected else { return }
+            guard peripheral === activePeripheral else {
+                appendLog("iPhone 確認已斷開")
+                return
             }
-            // A pending connect never times out and also completes while the app is in the background.
-            if centralManager.state == .poweredOn { connect(peripheral: peripheral) }
+            let reason = error?.localizedDescription ?? "手環主動斷線"
+            if isAuthenticated {
+                appendLog("連線中斷：\(reason)。不會自動重連")
+                linkLost("手環已斷線，按「連線」恢復")
+            } else {
+                handshakeFailed("驗證途中斷線：\(reason)")
+            }
         }
+    }
+
+    private func linkLost(_ status: String) {
+        attemptId += 1
+        autoScan?.cancel()
+        autoScan = nil
+        closeLink(status: status)
     }
 }
 

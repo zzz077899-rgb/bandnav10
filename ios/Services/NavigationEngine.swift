@@ -54,6 +54,7 @@ final class NavigationEngine: NSObject, ObservableObject {
     private var offRouteStreak: Int = 0
     private var lastRerouteDate: Date = .distantPast
     private var stepIndex: Int = 0
+    private var arrivalTask: Task<Void, Never>?
     private var trackedTurn: CLLocation?
     private var closestTurnMeters = CLLocationDistance.greatestFiniteMagnitude
     private var routeRequestId = 0
@@ -329,6 +330,8 @@ final class NavigationEngine: NSObject, ObservableObject {
     }
 
     func stopNavigation() {
+        arrivalTask?.cancel()
+        arrivalTask = nil
         endSimulation()
         routeRequestId += 1
         isNavigating = false
@@ -361,6 +364,23 @@ final class NavigationEngine: NSObject, ObservableObject {
             distanceMeters: userLocation?.distance(from: location(of: step)) ?? step.distance,
             streetName: step.streetName
         )
+        endSoonAfterArrival()
+    }
+
+    /// Nobody remembers to end a trip after parking, and an open trip keeps GPS and the band busy.
+    private func endSoonAfterArrival() {
+        guard hasArrived, !isSimulating, arrivalTask == nil else { return }
+        arrivalTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.arrivalTask = nil
+            if self.isNavigating, self.hasArrived { self.stopNavigation() }
+        }
+    }
+
+    private var hasArrived: Bool {
+        guard let step = currentStep, step.maneuver == .arrive else { return false }
+        return step.distanceMeters < 30
     }
 
     private static func firstStepIndex(of route: NavRoute) -> Int {
