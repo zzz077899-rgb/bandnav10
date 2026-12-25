@@ -1,0 +1,541 @@
+<template>
+  <stack class="root">
+    <!-- Default Standby screen when navigation is not active -->
+    <div if="{{isIdle}}" class="idle-wrap">
+      <div class="idle-logo-wrap">
+        <image class="idle-logo" src="/common/icon.png"></image>
+      </div>
+      <text class="idle-clock">{{clock}}</text>
+      <text class="idle-title">手環導航</text>
+      <text class="idle-sub">等待導航</text>
+      <div class="idle-pill">
+        <text class="idle-status">{{status}}</text>
+      </div>
+    </div>
+
+    <!-- Portrait 2-segment layout: direct <stack> children with margin-left/top (Vela FW 2.3.98 safe) -->
+    <stack if="{{showPortrait}}" class="portrait-wrap">
+      <div class="p-bg-wrap">
+        <image if="{{mapSrc}}" class="top-map-portrait" src="{{mapSrc}}"></image>
+      </div>
+      <div class="p-clock-pill">
+        <text class="clock">{{clock}}</text>
+      </div>
+      <div class="p-bottom-card">
+        <div class="turn-row">
+          <image class="arrow-img" src="{{arrowSrc}}"></image>
+          <text class="distance">{{distance}}</text>
+        </div>
+        <text class="street">{{street}}</text>
+        <div class="speed-row">
+          <text class="speed">{{speed}}</text>
+          <div class="unit-gap"></div>
+          <text class="unit">km/h</text>
+        </div>
+      </div>
+    </stack>
+
+    <!-- True Landscape layout: direct <stack> children with margin-left/top (Vela FW 2.3.98 safe) -->
+    <stack if="{{showLandscape}}" class="landscape-wrap">
+      <div class="l-bg-wrap">
+        <image if="{{mapSrc}}" class="top-map-landscape" src="{{mapSrc}}"></image>
+      </div>
+      <div class="l-bottom-card">
+        <!-- Columns ordered right-to-left so tilted 90deg CW reads top-to-bottom: Distance / Speed / Clock -->
+        <div class="spr-col">
+          <image for="{{clockSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+        </div>
+        <div class="spr-col">
+          <image for="{{speedSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+          <image class="spr-kmh" src="/common/sprites/s_kmh.png"></image>
+        </div>
+        <div class="spr-col">
+          <image class="land-arrow" src="{{landArrowSrc}}"></image>
+          <image for="{{distSprites}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+        </div>
+      </div>
+    </stack>
+  </stack>
+</template>
+
+<script>
+import interconnect from '@system.interconnect'
+import vibrator from '@system.vibrator'
+import brightness from '@system.brightness'
+import file from '@system.file'
+
+const ARROWS = {
+  STRAIGHT: '/common/arrows/straight.png',
+  TURN_LEFT: '/common/arrows/left.png',
+  TURN_RIGHT: '/common/arrows/right.png',
+  SLIGHT_LEFT: '/common/arrows/slight_left.png',
+  SLIGHT_RIGHT: '/common/arrows/slight_right.png',
+  U_TURN: '/common/arrows/uturn.png',
+  ARRIVE: '/common/arrows/arrive.png'
+}
+
+const LAND_ARROWS = {
+  STRAIGHT: '/common/arrows_land/straight.png',
+  TURN_LEFT: '/common/arrows_land/left.png',
+  TURN_RIGHT: '/common/arrows_land/right.png',
+  SLIGHT_LEFT: '/common/arrows_land/slight_left.png',
+  SLIGHT_RIGHT: '/common/arrows_land/slight_right.png',
+  U_TURN: '/common/arrows_land/uturn.png',
+  ARRIVE: '/common/arrows_land/arrive.png'
+}
+
+const D_H = { '0': 26, '1': 26, '2': 26, '3': 26, '4': 26, '5': 26, '6': 26, '7': 26, '8': 26, '9': 26, colon: 16, dash: 16, dot: 14, k: 26, m: 39 }
+const S_H = { '0': 20, '1': 20, '2': 20, '3': 20, '4': 20, '5': 20, '6': 20, '7': 20, '8': 20, '9': 20, dash: 14 }
+const C_H = { '0': 16, '1': 16, '2': 16, '3': 16, '4': 16, '5': 16, '6': 16, '7': 16, '8': 16, '9': 16, colon: 10, dash: 10 }
+
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+
+function decodeBase64ToUint8(b64) {
+  const clean = b64.replace(/=+$/, '')
+  const outLen = Math.floor((clean.length * 3) / 4)
+  const out = new Uint8Array(outLen)
+  let p = 0
+  for (let i = 0; i < clean.length; i += 4) {
+    const c1 = B64_CHARS.indexOf(clean[i])
+    const c2 = B64_CHARS.indexOf(clean[i + 1])
+    const c3 = i + 2 < clean.length ? B64_CHARS.indexOf(clean[i + 2]) : -1
+    const c4 = i + 3 < clean.length ? B64_CHARS.indexOf(clean[i + 3]) : -1
+    if (c1 < 0 || c2 < 0) continue
+    out[p++] = (c1 << 2) | (c2 >> 4)
+    if (c3 >= 0) out[p++] = ((c2 & 15) << 4) | (c3 >> 2)
+    if (c4 >= 0) out[p++] = ((c3 & 3) << 6) | c4
+  }
+  const view = new Uint8Array(p)
+  for (let k = 0; k < p; k++) {
+    view[k] = out[k]
+  }
+  return view
+}
+
+function toSprites(text, prefix, w, hMap) {
+  const out = []
+  const s = String(text || '').toLowerCase()
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]
+    if (ch === ' ') continue
+    let key = ''
+    if (ch >= '0' && ch <= '9') key = ch
+    else if (ch === '.') key = 'dot'
+    else if (ch === ':') key = 'colon'
+    else if (ch === '-') key = 'dash'
+    else if (ch === 'm') key = 'm'
+    else if (ch === 'k') key = 'k'
+    if (key && hMap[key]) {
+      out.push({ src: `/common/sprites/${prefix}_${key}.png`, w: w, h: hMap[key] })
+    }
+  }
+  return out
+}
+
+export default {
+  private: {
+    clock: '--:--',
+    speed: '0',
+    distance: '-- m',
+    arrowSrc: ARROWS.STRAIGHT,
+    landArrowSrc: LAND_ARROWS.STRAIGHT,
+    status: '待命',
+    street: '',
+    isIdle: true,
+    isPortrait: true,
+    isLandscape: false,
+    showPortrait: false,
+    showLandscape: false,
+    mapSrc: '',
+    rxId: -1,
+    rxTotal: 0,
+    rxGot: 0,
+    rxQueue: [],
+    rxWriting: false,
+    targetUri: '',
+    distSprites: toSprites('--m', 'd', 42, D_H),
+    speedSprites: toSprites('0', 's', 32, S_H),
+    clockSprites: toSprites('--:--', 'c', 22, C_H)
+  },
+  onInit() {
+    this.updateClock()
+    setInterval(() => this.updateClock(), 15000)
+    this.purgeMapFiles()
+
+    const conn = interconnect.instance()
+    conn.onmessage = (event) => {
+      let msg = null
+      try {
+        msg = (typeof event.data === 'string') ? JSON.parse(event.data) : event.data
+      } catch (e) {
+        this.status = 'Bad JSON'
+        return
+      }
+      if (!msg) return
+
+      if (msg.type === 'idle') {
+        this.isIdle = true
+        this.showPortrait = false
+        this.showLandscape = false
+        const old = this.mapSrc
+        this.mapSrc = ''
+        this.status = '待命'
+        if (old) {
+          try { file.delete({ uri: old }) } catch (e) {}
+        }
+        return
+      }
+
+      if (msg.orientation === 'landscape' || msg.orientation === 'portrait') {
+        const land = (msg.orientation === 'landscape')
+        if (this.isLandscape !== land) {
+          this.mapSrc = ''
+        }
+        this.isLandscape = land
+        this.isPortrait = !land
+        if (!this.isIdle) {
+          this.showLandscape = land
+          this.showPortrait = !land
+        }
+      }
+
+      if (msg.type === 'nav' || msg.type === 'vec') {
+        this.isIdle = false
+        this.showLandscape = this.isLandscape
+        this.showPortrait = !this.isLandscape
+        if (msg.speed !== undefined) {
+          this.speed = String(msg.speed)
+          this.speedSprites = toSprites(this.speed, 's', 32, S_H)
+        }
+        if (msg.distance) {
+          this.distance = msg.distance
+          this.distSprites = toSprites(this.distance, 'd', 42, D_H)
+        }
+        if (msg.street !== undefined) this.street = String(msg.street || '')
+        if (msg.maneuver && ARROWS[msg.maneuver]) {
+          this.arrowSrc = ARROWS[msg.maneuver]
+          this.landArrowSrc = LAND_ARROWS[msg.maneuver]
+        }
+        if (!this.status.startsWith('FE:') && !this.status.startsWith('CE:')) {
+          this.status = 'Live'
+        }
+        if (msg.vibrate === 'long') {
+          vibrator.vibrate({ mode: 'long' })
+        } else if (msg.vibrate) {
+          vibrator.vibrate({ mode: 'short' })
+        }
+      } else if (msg.type === 'jb') {
+        if (this.targetUri && this.targetUri !== this.mapSrc) {
+          const incomplete = this.targetUri
+          try { file.delete({ uri: incomplete }) } catch (e) {}
+        }
+        this.rxId = msg.id
+        this.rxTotal = msg.n || 0
+        this.rxGot = 0
+        this.rxQueue = []
+        this.rxWriting = false
+        // Unique URI per frame busts Xiaomi Vela's <image> in-memory URI bitmap cache.
+        const tag = (Date.now() % 1000000) + '_' + msg.id
+        this.targetUri = 'internal://files/m_' + tag + '.jpg'
+      } else if (msg.type === 'jc' && msg.id === this.rxId) {
+        this.rxQueue.push({ id: msg.id, i: msg.i, d: msg.d || '', uri: this.targetUri })
+        this.flushWriteQueue()
+      }
+    }
+    conn.onopen = () => {
+      if (this.status !== 'Live') {
+        this.status = '已連線'
+      }
+    }
+    conn.onclose = () => {
+      if (this.status !== 'Live') {
+        this.status = '待命'
+      }
+    }
+  },
+  flushWriteQueue() {
+    if (this.rxWriting || !this.rxQueue.length) return
+    const item = this.rxQueue.shift()
+    if (!item || item.id !== this.rxId) {
+      this.flushWriteQueue()
+      return
+    }
+    this.rxWriting = true
+    try {
+      const buf = decodeBase64ToUint8(item.d)
+      const uri = item.uri
+      file.writeArrayBuffer({
+        uri: uri,
+        buffer: buf,
+        position: 0,
+        append: item.i > 0,
+        success: () => {
+          this.rxWriting = false
+          if (item.id === this.rxId) {
+            this.rxGot++
+            if (this.rxGot >= this.rxTotal) {
+              const prevUri = this.mapSrc
+              this.mapSrc = uri
+              this.status = 'Live'
+              if (prevUri && prevUri !== uri) {
+                setTimeout(() => {
+                  try { file.delete({ uri: prevUri }) } catch (e) {}
+                }, 400)
+              }
+            }
+          }
+          this.flushWriteQueue()
+        },
+        fail: (data, code) => {
+          this.rxWriting = false
+          this.status = 'FE:' + code
+          this.street = '地圖寫入失敗 ' + code
+          this.flushWriteQueue()
+        }
+      })
+    } catch (e) {
+      this.rxWriting = false
+      this.status = 'CE:' + String(e && e.message ? e.message : e).slice(0, 10)
+      this.flushWriteQueue()
+    }
+  },
+  onShow() {
+    this.setScreenKeepOn(true)
+  },
+  onHide() {
+    this.setScreenKeepOn(false)
+  },
+  onDestroy() {
+    this.setScreenKeepOn(false)
+    this.purgeMapFiles()
+  },
+  purgeMapFiles() {
+    try { file.delete({ uri: 'internal://files/nav_a.jpg' }) } catch (e) {}
+    try { file.delete({ uri: 'internal://files/nav_b.jpg' }) } catch (e) {}
+    try {
+      file.list({
+        uri: 'internal://files',
+        success: (data) => {
+          const list = (data && data.fileList) ? data.fileList : []
+          for (let i = 0; i < list.length; i++) {
+            const u = list[i] && list[i].uri ? String(list[i].uri) : ''
+            if (u.indexOf('/m_') >= 0 || u.indexOf('/nav_') >= 0) {
+              try { file.delete({ uri: u }) } catch (e) {}
+            }
+          }
+        },
+        fail: () => {}
+      })
+    } catch (e) {}
+  },
+  setScreenKeepOn(keepOn) {
+    try {
+      brightness.setKeepScreenOn({ keepScreenOn: keepOn })
+    } catch (e) {}
+  },
+  updateClock() {
+    const d = new Date()
+    const hh = String(d.getHours()).padStart(2, '0')
+    const mm = String(d.getMinutes()).padStart(2, '0')
+    this.clock = `${hh}:${mm}`
+    this.clockSprites = toSprites(this.clock, 'c', 22, C_H)
+  }
+}
+</script>
+
+<style>
+.root {
+  width: 212px;
+  height: 520px;
+  background-color: #09090b;
+}
+.idle-wrap {
+  width: 212px;
+  height: 520px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+.idle-logo-wrap {
+  width: 84px;
+  height: 84px;
+  border-radius: 42px;
+  background-color: #18181b;
+  align-items: center;
+  justify-content: center;
+}
+.idle-logo {
+  width: 60px;
+  height: 60px;
+}
+.idle-clock {
+  color: #ffffff;
+  font-size: 46px;
+  font-weight: bold;
+  text-align: center;
+  margin-top: 26px;
+}
+.idle-title {
+  color: #e4e4e7;
+  font-size: 20px;
+  font-weight: bold;
+  text-align: center;
+  margin-top: 10px;
+}
+.idle-sub {
+  color: #a1a1aa;
+  font-size: 14px;
+  text-align: center;
+  margin-top: 4px;
+}
+.idle-pill {
+  height: 30px;
+  padding-left: 16px;
+  padding-right: 16px;
+  border-radius: 15px;
+  background-color: #18181b;
+  align-items: center;
+  justify-content: center;
+  margin-top: 28px;
+}
+.idle-status {
+  color: #5eead4;
+  font-size: 12px;
+  text-align: center;
+}
+.portrait-wrap {
+  width: 212px;
+  height: 520px;
+}
+.p-bg-wrap {
+  width: 212px;
+  height: 520px;
+}
+.top-map-portrait {
+  width: 212px;
+  height: 372px;
+}
+.p-clock-pill {
+  margin-left: 64px;
+  margin-top: 16px;
+  width: 84px;
+  height: 28px;
+  border-radius: 14px;
+  background-color: #09090bd8;
+  align-items: center;
+  justify-content: center;
+}
+.clock {
+  color: #e4e4e7;
+  font-size: 16px;
+  font-weight: bold;
+  text-align: center;
+}
+.p-bottom-card {
+  margin-left: 0px;
+  margin-top: 344px;
+  width: 212px;
+  height: 176px;
+  border-radius: 32px;
+  background-color: #18181b;
+  padding-left: 8px;
+  padding-right: 8px;
+  padding-top: 4px;
+  padding-bottom: 34px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+.turn-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.arrow-img {
+  width: 56px;
+  height: 56px;
+  margin-right: 4px;
+}
+.speed-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.speed {
+  color: #ffffff;
+  font-size: 26px;
+  font-weight: bold;
+}
+.unit-gap {
+  width: 6px;
+  height: 1px;
+}
+.unit {
+  color: #ccfbf1;
+  font-size: 16px;
+  font-weight: bold;
+  margin-top: 4px;
+}
+.distance {
+  color: #ffffff;
+  font-size: 34px;
+  font-weight: bold;
+  text-align: center;
+}
+.street {
+  width: 186px;
+  color: #ccfbf1;
+  font-size: 22px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 0px;
+}
+.status {
+  color: #5eead4;
+  font-size: 12px;
+  text-align: center;
+}
+.landscape-wrap {
+  width: 212px;
+  height: 520px;
+}
+.l-bg-wrap {
+  width: 212px;
+  height: 520px;
+}
+.top-map-landscape {
+  width: 212px;
+  height: 240px;
+}
+.land-arrow {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 6px;
+}
+.l-bottom-card {
+  margin-left: 0px;
+  margin-top: 212px;
+  width: 212px;
+  height: 308px;
+  border-radius: 30px;
+  background-color: #18181b;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-around;
+  padding-left: 12px;
+  padding-right: 16px;
+}
+.spr-col {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.spr-kmh {
+  width: 24px;
+  height: 54px;
+  margin-top: 6px;
+}
+</style>

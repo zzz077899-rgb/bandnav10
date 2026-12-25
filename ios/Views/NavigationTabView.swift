@@ -1,0 +1,328 @@
+import SwiftUI
+import MapKit
+
+struct NavigationTabView: View {
+    @EnvironmentObject private var navEngine: NavigationEngine
+    @EnvironmentObject private var bleManager: MiBandBLEManager
+
+    @AppStorage("band_orientation") private var bandOrientation: String = "portrait"
+    @AppStorage(NavilPalette.darkModeKey) private var darkMode: Bool = false
+    @State private var query: String = ""
+    @State private var mapHeading: CLLocationDirection = 0
+    @State private var cameraPosition: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
+    @State private var bandFrameImage: UIImage?
+    @State private var bandFrameData: Data?
+    @State private var bandFrameBytes: Int = 0
+    @State private var showBandPreview: Bool = false
+    @State private var isRenderingFrame: Bool = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Button {
+                    bleManager.connectDirectly()
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(bleManager.isAuthenticated ? Color.green : Color.gray)
+                            .frame(width: 8, height: 8)
+                        Text(bleManager.isAuthenticated
+                             ? bleManager.connectionStatus
+                             : "\(bleManager.connectionStatus) （點一下連線）")
+                            .font(.caption.bold())
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(bleManager.isAuthenticated ? Color.green.opacity(0.16) : Color.secondary.opacity(0.14))
+                    .foregroundStyle(bleManager.isAuthenticated ? Color.green : Color.primary)
+                }
+
+                travelModeSelector
+
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("搜尋，或貼上 Google Maps 連結", text: $query)
+                        .textInputAutocapitalization(.words)
+                        .submitLabel(.search)
+                        .onSubmit {
+                            Task { await navEngine.searchPlaces(query: query) }
+                        }
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                            navEngine.searchResults = []
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(10)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal)
+                .padding(.top, 8)
+
+                if !navEngine.searchResults.isEmpty {
+                    List(navEngine.searchResults, id: \.self) { item in
+                        Button {
+                            Task {
+                                navEngine.searchResults = []
+                                query = item.name ?? ""
+                                await navEngine.calculateRoute(to: item)
+                                await refreshBandFrame()
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.name ?? "未命名")
+                                    .font(.headline)
+                                if let addr = item.placemark.title {
+                                    Text(addr)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                    .frame(maxHeight: 220)
+                }
+
+                if let err = navEngine.errorMessage {
+                    Text(err)
+                        .font(.caption)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(Color.red.opacity(0.85))
+                }
+
+                ZStack(alignment: .bottom) {
+                    Map(position: $cameraPosition) {
+                        UserAnnotation()
+                        if let route = navEngine.activeRoute {
+                            MapPolyline(route.polyline)
+                                .stroke(.blue, lineWidth: 6)
+                            if let here = navEngine.userLocation?.coordinate {
+                                ForEach(route.turnArrows(from: here)) { arrow in
+                                    MapPolyline(coordinates: arrow.shaft)
+                                        .stroke(.white, lineWidth: 5)
+                                    Annotation("", coordinate: arrow.shaft[arrow.shaft.count - 1]) {
+                                        Image(systemName: "arrowtriangle.up.fill")
+                                            .foregroundStyle(.white)
+                                            .shadow(color: .black, radius: 1)
+                                            .rotationEffect(.degrees(arrow.bearing - mapHeading))
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .mapControls {
+                        MapUserLocationButton()
+                        MapCompass()
+                    }
+                    // Arrowheads are screen views, so they counter the map's rotation.
+                    .onMapCameraChange(frequency: .continuous) { context in
+                        mapHeading = context.camera.heading
+                    }
+
+                    VStack(spacing: 8) {
+                        if let step = navEngine.currentStep {
+                            HStack(spacing: 12) {
+                                Image(systemName: step.maneuver.systemImageName)
+                                    .font(.title2.bold())
+                                    .foregroundStyle(.white)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(step.formattedDistance)
+                                        .font(.title3.bold())
+                                        .foregroundStyle(.white)
+                                    Text(navEngine.isRerouting ? "重新規劃路線 · \(step.streetName)" : step.streetName)
+                                        .font(.caption)
+                                        .foregroundStyle(.white.opacity(0.9))
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Text("\(navEngine.speedKmh) km/h")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Color.blue, in: Capsule())
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(12)
+                            .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 16))
+                        }
+
+                        HStack(spacing: 10) {
+                            Button {
+                                showBandPreview = true
+                                Task { await refreshBandFrame() }
+                            } label: {
+                                Label("預覽手環畫面", systemImage: "rectangle.portrait.fill")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+
+                            if !navEngine.isSimulating {
+                                Button("模擬行駛") {
+                                    navEngine.startSimulation()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.gray)
+                            }
+
+                            if navEngine.isNavigating {
+                                Button(role: .destructive) {
+                                    navEngine.stopNavigation()
+                                } label: {
+                                    Text("停止")
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                        }
+                    }
+                    .padding()
+                }
+            }
+            .navigationTitle("手環導航")
+            .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showBandPreview) {
+                BandPreviewSheet(
+                    image: bandFrameImage,
+                    byteCount: bandFrameBytes,
+                    isRendering: isRenderingFrame,
+                    onRefresh: { Task { await refreshBandFrame() } },
+                    onSend: {
+                        sendTestVector()
+                    },
+                    onSendMap: { Task { await sendMapToBand() } }
+                )
+            }
+        }
+    }
+
+    /// Manual test send from the preview sheet; live streaming lives in BandStreamController.
+    private func sendTestVector() {
+        // Shows a sample speed when parked.
+        bleManager.sendNavVector(
+            speedKmh: navEngine.speedKmh > 0 ? navEngine.speedKmh : 42,
+            distance: navEngine.currentStep?.formattedDistance ?? "50 m",
+            street: navEngine.currentStep?.streetName ?? "新生北路二段",
+            maneuver: navEngine.currentStep?.maneuver.velaKey ?? "TURN_RIGHT",
+            vibrate: true,
+            orientation: bandOrientation
+        )
+    }
+
+    private func sendMapToBand() async {
+        guard bleManager.isAuthenticated else {
+            bleManager.connectDirectly()
+            return
+        }
+        await refreshBandFrame()
+        guard let jpeg = bandFrameData else { return }
+        bleManager.launchBandApp()
+        try? await Task.sleep(nanoseconds: 650_000_000)
+        await bleManager.sendNavFrame(jpegData: jpeg)
+        sendTestVector()
+    }
+
+    private var travelModeSelector: some View {
+        let palette = NavilPalette(isDark: darkMode)
+        return HStack(spacing: 6) {
+            ForEach(TravelMode.allCases) { mode in
+                let isSelected = navEngine.travelMode == mode
+                Button {
+                    Task {
+                        await navEngine.setTravelMode(mode)
+                        await refreshBandFrame()
+                    }
+                } label: {
+                    Label(mode.label, systemImage: mode.symbolName)
+                        .font(.caption.weight(isSelected ? .semibold : .medium))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(isSelected ? palette.onInk : palette.ink)
+                        .background(isSelected ? palette.teal : palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(isSelected ? palette.teal : palette.muted))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal)
+        .padding(.top, 8)
+    }
+
+    private func refreshBandFrame() async {
+        guard let loc = navEngine.userLocation?.coordinate else { return }
+        isRenderingFrame = true
+        defer { isRenderingFrame = false }
+
+        let jpeg = await MapFrameRenderer.renderDarkSegmentMap(
+            center: loc,
+            headingDegrees: navEngine.headingDegrees,
+            route: navEngine.activeRoute,
+            landscape: bandOrientation == "landscape"
+        )
+        bandFrameData = jpeg
+        bandFrameImage = jpeg.flatMap { UIImage(data: $0) }
+        bandFrameBytes = jpeg?.count ?? 0
+    }
+}
+
+private struct BandPreviewSheet: View {
+    let image: UIImage?
+    let byteCount: Int
+    let isRendering: Bool
+    let onRefresh: () -> Void
+    let onSend: () -> Void
+    let onSendMap: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                Text("手環地圖預覽")
+                    .font(.headline)
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .fill(Color.black)
+                        .frame(width: 204, height: 357)
+                        .shadow(radius: 12)
+
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 212, height: 372)
+                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    } else if isRendering {
+                        ProgressView("Rendering map...")
+                            .tint(.white)
+                            .foregroundStyle(.white)
+                    } else {
+                        Text("沒有定位")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                }
+
+                Text(byteCount > 0 ? String(format: "JPEG size: %.1f KB", Double(byteCount) / 1024.0) : "JPEG size: -")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 12) {
+                    Button("更新畫面", action: onRefresh)
+                        .buttonStyle(.bordered)
+                    Button("傳送資訊", action: onSend)
+                        .buttonStyle(.bordered)
+                    Button("傳送地圖", action: onSendMap)
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding()
+        }
+    }
+}

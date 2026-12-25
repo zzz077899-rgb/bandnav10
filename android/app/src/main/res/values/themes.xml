@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Navil" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/navil_teal</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorSurface">@color/navil_bg</item>
+        <item name="android:windowBackground">@color/navil_bg</item>
+        <item name="android:statusBarColor">@color/navil_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/navil_bg</item>
+    </style>
+
+    <style name="Theme.Navil.Splash" parent="Theme.Navil">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+    </style>
+
+    <style name="ShapeAppearance.Navil.BandScreen" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">46dp</item>
+    </style>
+
+    <style name="Widget.Navil.BottomNav.ActiveIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/navil_teal_soft</item>
+    </style>
+</resources>

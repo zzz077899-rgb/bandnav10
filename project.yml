@@ -1,0 +1,99 @@
+name: Navil
+options:
+  bundleIdPrefix: com.navil
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    TARGETED_DEVICE_FAMILY: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Navil:
+    type: application
+    dependencies:
+      - target: NavilShare
+    scheme:
+      testTargets:
+        - NavilTests
+    platform: iOS
+    sources:
+      - path: ios
+        excludes:
+          - "Resources/**"
+      - path: ios/Resources
+        buildPhase: resources
+    info:
+      path: ios/Info.plist
+      properties:
+        CFBundleDisplayName: 手環導航
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen:
+          UIColorName: ""
+          UIImageName: ""
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSLocationWhenInUseUsageDescription: "用來顯示目前位置、時速並計算路線。"
+        NSBluetoothAlwaysUsageDescription: "用來連接小米手環並傳送導航畫面。"
+        TomTomApiKey: "$(TOMTOM_API_KEY)"
+        UIBackgroundModes:
+          - location
+          - bluetooth-central
+        CFBundleURLTypes:
+          - CFBundleURLName: com.navil.app
+            CFBundleURLSchemes:
+              - navil
+        LSSupportsOpeningDocumentsInPlace: false
+        UISupportsDocumentBrowser: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.navil.app
+        INFOPLIST_FILE: ios/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_BITCODE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  NavilShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: iosShare
+        excludes:
+          - "Info.plist"
+    info:
+      path: iosShare/Info.plist
+      properties:
+        CFBundleDisplayName: 手環導航
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.navil.app.share
+        INFOPLIST_FILE: iosShare/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+  NavilTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: iosTests
+    dependencies:
+      - target: Navil
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
