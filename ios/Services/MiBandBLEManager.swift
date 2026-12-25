@@ -40,6 +40,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     /// Most likely first. The band's reply decides which one is right.
     private var candidateKeys: [String] = []
     private var isReadingKeys = false
+    private var autoScan: Task<Void, Never>?
     /// Consecutive handshakes the band left unanswered.
     private var silentHandshakes = 0
     private var isReauthenticating = false
@@ -170,9 +171,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             connect(peripheral: band)
             scanIfNotConnected(band, afterNs: 12_000_000_000)
         } else {
-            if isScanning && !userInitiated { return }
-            appendLog("Band not in retrieveConnectedPeripherals, falling back to BLE scan...")
-            startScan()
+            if autoScan != nil && !userInitiated { return }
+            scanAndConnect()
         }
     }
 
@@ -199,6 +199,35 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         }
     }
 
+    /// First connection, or the band is not linked to iOS: look for it and connect by itself.
+    private func scanAndConnect() {
+        autoScan?.cancel()
+        appendLog("iPhone 目前沒有連著手環，開始搜尋")
+        startScan()
+        autoScan = Task { @MainActor [weak self] in
+            defer { self?.autoScan = nil }
+            for second in 1...20 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled, let self, self.activePeripheral == nil else { return }
+                // A few seconds to hear every band nearby, so a neighbour's is not taken by mistake.
+                guard second >= 4, let only = self.devices.first else { continue }
+                if self.devices.count == 1 {
+                    self.appendLog("找到 \(only.name)，自動連線")
+                    self.connect(to: only)
+                } else {
+                    self.stopScan()
+                    self.connectionStatus = "附近有 \(self.devices.count) 支手環，請選一支"
+                    self.appendLog("附近有 \(self.devices.count) 支手環，等你選擇")
+                }
+                return
+            }
+            guard !Task.isCancelled, let self, self.activePeripheral == nil else { return }
+            self.stopScan()
+            self.connectionStatus = "找不到手環"
+            self.appendLog("搜尋 20 秒沒有找到手環。打開小米運動健康讓手環連上，再回來按連線")
+        }
+    }
+
     func startScan() {
         guard centralManager.state == .poweredOn else {
             appendLog("Bluetooth is not on (\(bluetoothState))")
@@ -212,7 +241,6 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             withServices: nil,
             options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
         )
-        appendLog("BLE scan started...")
     }
 
     func stopScan() {
@@ -225,6 +253,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
     func connect(to device: DiscoveredBandDevice) {
         guard let peripheral = peripherals[device.id] else { return }
+        keyRejected = false
         stopScan()
         connect(peripheral: peripheral)
     }
@@ -666,6 +695,7 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
                 devices[idx] = entry
             } else {
                 devices.append(entry)
+                appendLog("搜尋到 \(name)（訊號 \(RSSI.intValue)）")
             }
             devices.sort { $0.rssi > $1.rssi }
         }

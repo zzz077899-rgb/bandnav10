@@ -77,8 +77,13 @@ struct BandHomeTabView: View {
                 Button("選擇小米運動健康資料夾") { showFolderPicker = true }.buttonStyle(MainButtonStyle())
                 note("只要一次。選「我的 iPhone」裡的 Mi Fitness，用來讀取手環金鑰。金鑰只留在這支手機。")
             } else {
+                if bleManager.devices.count > 1 {
+                    ForEach(bleManager.devices) { device in
+                        Button(device.name) { bleManager.connect(to: device) }.buttonStyle(QuietButtonStyle())
+                    }
+                }
                 Button("連線") { bleManager.connectDirectly(userInitiated: true) }.buttonStyle(MainButtonStyle())
-                note("連線前先完全關閉小米運動健康，避免兩個 App 搶手環。")
+                note("一直找不到時，先打開小米運動健康讓手環連上，再回來按連線。")
             }
             if let status = bleManager.rpkStatus { note(status) }
         }
