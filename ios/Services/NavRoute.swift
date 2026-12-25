@@ -71,6 +71,20 @@ extension NavRoute {
         return best
     }
 
+    /// The spot this many metres from the start, and the compass direction of the route there.
+    func point(at along: CLLocationDistance) -> (coordinate: CLLocationCoordinate2D, bearing: CLLocationDirection)? {
+        guard points.count >= 2, let total = lengths.last else { return nil }
+        let s = min(max(along, 0), total)
+        var i = max(1, lengths.firstIndex { $0 >= s } ?? points.count - 1)
+        // Doubled points have no direction.
+        while i < points.count - 1, lengths[i] == lengths[i - 1] { i += 1 }
+        let a = points[i - 1], b = points[i]
+        let span = lengths[i] - lengths[i - 1]
+        let t = span > 0 ? min(1, max(0, (s - lengths[i - 1]) / span)) : 0
+        let bearing = (atan2(b.x - a.x, a.y - b.y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+        return (MKMapPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t).coordinate, bearing)
+    }
+
     /// The route thinned out to at most about `maxPoints`, at least 25 m apart.
     func sampled(maxPoints: Int) -> [CLLocationCoordinate2D] {
         guard let total = lengths.last, let last = points.last else { return [] }

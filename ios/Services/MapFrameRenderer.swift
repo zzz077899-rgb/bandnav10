@@ -1,8 +1,10 @@
-import Foundation
 import MapKit
 import UIKit
 
-/// Offscreen dark segment map for the Mi Band 10 display.
+/// Draws the band's maps itself, from the route and OpenStreetMap roads.
+///
+/// Not with MKMapSnapshotter: that only delivers while the app is in the foreground, so with the
+/// phone locked it never returned and the whole band stream stood still behind it.
 @MainActor
 enum MapFrameRenderer {
     enum Layout {
@@ -16,133 +18,116 @@ enum MapFrameRenderer {
     private static let accent = UIColor(red: 125/255, green: 181/255, blue: 168/255, alpha: 1)
     private static let light = UIColor(red: 228/255, green: 231/255, blue: 232/255, alpha: 1)
     private static let red = UIColor(red: 226/255, green: 62/255, blue: 54/255, alpha: 1)
+    private static let land = UIColor(red: 21/255, green: 24/255, blue: 27/255, alpha: 1)
+    private static let road = UIColor(red: 58/255, green: 65/255, blue: 73/255, alpha: 1)
 
-    /// Renders the dark segment map in the size `layout` needs.
-    static func renderDarkSegmentMap(
+    /// Turns map points into pixels.
+    private struct Projection {
+        let center: MKMapPoint
+        /// Where `center` lands.
+        let anchor: CGPoint
+        let pixelsPerPoint: Double
+        /// Compass direction that points up.
+        let heading: CLLocationDirection
+
+        func pixel(_ p: MKMapPoint) -> CGPoint {
+            let dx = (p.x - center.x) * pixelsPerPoint, dy = (p.y - center.y) * pixelsPerPoint
+            let a = heading * .pi / 180
+            return CGPoint(x: anchor.x + dx * cos(a) + dy * sin(a), y: anchor.y - dx * sin(a) + dy * cos(a))
+        }
+    }
+
+    /// The streets around the rider, heading up.
+    static func renderSegment(
         center: CLLocationCoordinate2D,
         headingDegrees: CLLocationDirection,
         route: NavRoute?,
+        roads: [MapRoad],
         layout: Layout = .portrait,
-        jpegQuality: CGFloat = 0.36
-    ) async -> Data? {
-        let landscape = layout == .landscape
-        let drawSize: CGSize
-        let riderY: CGFloat
-        let cameraDistance: CLLocationDistance
-        switch layout {
-        case .portrait: (drawSize, riderY, cameraDistance) = (CGSize(width: 212, height: 260), 184, 480)
-        case .landscape: (drawSize, riderY, cameraDistance) = (CGSize(width: 240, height: 212), 146, 389)
-        }
-        // The rider sits below the middle so more of the road ahead shows: render a taller
-        // snapshot centred on the rider, then keep only its top `drawSize` part.
-        let puck = CGPoint(x: drawSize.width / 2, y: riderY)
-        let snapshotSize = CGSize(width: drawSize.width, height: puck.y * 2)
-        let options = MKMapSnapshotter.Options()
-        options.size = snapshotSize
-        options.scale = 1.0
-        options.mapType = .mutedStandard
-        options.showsBuildings = false
-        options.traitCollection = UITraitCollection(userInterfaceStyle: .dark)
-        options.camera = MKMapCamera(
-            lookingAtCenter: center,
-            fromDistance: cameraDistance,
-            pitch: 0,
+        jpegQuality: CGFloat = 0.5
+    ) -> Data? {
+        // The rider sits below the middle so more of the road ahead shows.
+        let size = layout == .landscape ? CGSize(width: 240, height: 212) : CGSize(width: 212, height: 260)
+        let rider = CGPoint(x: size.width / 2, y: layout == .landscape ? 146 : 184)
+        // One pixel to a metre.
+        let projection = Projection(
+            center: MKMapPoint(center),
+            anchor: rider,
+            pixelsPerPoint: 1 / MKMapPointsPerMeterAtLatitude(center.latitude),
             heading: headingDegrees
         )
-
-        let snapshot: MKMapSnapshotter.Snapshot? = await withCheckedContinuation { cont in
-            MKMapSnapshotter(options: options).start { snap, _ in
-                cont.resume(returning: snap)
-            }
+        let image = draw(size) { cg in
+            drawRoads(roads, projection, size, in: cg, scale: 1)
+            if let route { stroke(path(route.polyline, projection), in: cg, width: 10) }
+            if layout == .portrait { fade(cg, size) }
+            drawRedDot(cg, at: rider, showsHeading: true)
         }
-
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1.0
-        format.opaque = true
-        let baseImg = UIGraphicsImageRenderer(size: drawSize, format: format).image { ctx in
-            let cg = ctx.cgContext
-            let rect = CGRect(origin: .zero, size: drawSize)
-            if let snapshot {
-                snapshot.image.draw(in: CGRect(origin: .zero, size: snapshotSize))
-                // Push the map back so the route stands out.
-                UIColor.black.withAlphaComponent(0.2).setFill()
-                cg.fill(rect)
-                if let poly = route?.polyline, poly.pointCount >= 2 {
-                    let pts = poly.points()
-                    let path = UIBezierPath()
-                    for i in 0..<poly.pointCount {
-                        let p = snapshot.point(for: pts[i].coordinate)
-                        if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
-                    }
-                    stroke(path, in: cg, width: 9)
-                }
-            } else {
-                UIColor.black.setFill()
-                cg.fill(rect)
-            }
-            fade(cg, drawSize)
-            drawRedDot(cg, at: puck, showsHeading: true)
-        }
-
-        let finalImg: UIImage
-        if landscape {
-            let outSize = CGSize(width: drawSize.height, height: drawSize.width)
-            finalImg = UIGraphicsImageRenderer(size: outSize, format: format).image { ctx in
-                let cg = ctx.cgContext
-                cg.translateBy(x: outSize.width / 2, y: outSize.height / 2)
-                cg.rotate(by: .pi / 2)
-                baseImg.draw(at: CGPoint(x: -drawSize.width / 2, y: -drawSize.height / 2))
-            }
-        } else {
-            finalImg = baseImg
-        }
-        return finalImg.jpegData(compressionQuality: jpegQuality)
+        guard layout == .landscape else { return image.jpegData(compressionQuality: jpegQuality) }
+        return draw(CGSize(width: size.height, height: size.width)) { cg in
+            cg.translateBy(x: size.height / 2, y: size.width / 2)
+            cg.rotate(by: .pi / 2)
+            image.draw(at: CGPoint(x: -size.width / 2, y: -size.height / 2))
+        }.jpegData(compressionQuality: jpegQuality)
     }
 
     /// The whole route, north up, with the rider and the destination: 212 x 280.
-    static func renderOverview(route: NavRoute, rider: CLLocationCoordinate2D, jpegQuality: CGFloat = 0.36) async -> Data? {
+    static func renderOverview(route: NavRoute, roads: [MapRoad], rider: CLLocationCoordinate2D, jpegQuality: CGFloat = 0.5) -> Data? {
         let line = route.polyline
         guard line.pointCount >= 2 else { return nil }
         let size = CGSize(width: 212, height: 280)
         let me = MKMapPoint(rider)
         let bounds = line.boundingMapRect.union(MKMapRect(x: me.x, y: me.y, width: 0, height: 0))
-        // Room for the pin and the cards above and below; never closer than a few blocks.
-        let least = 300 * MKMapPointsPerMeterAtLatitude(rider.latitude)
-        let dx = max(bounds.width * 0.16, (least - bounds.width) / 2)
-        let dy = max(bounds.height * 0.45, (least - bounds.height) / 2)
-        let options = MKMapSnapshotter.Options()
-        options.size = size
-        options.scale = 1.0
-        options.mapType = .mutedStandard
-        options.showsBuildings = false
-        options.traitCollection = UITraitCollection(userInterfaceStyle: .dark)
-        options.mapRect = bounds.insetBy(dx: -dx, dy: -dy)
-
-        let snapshot: MKMapSnapshotter.Snapshot? = await withCheckedContinuation { cont in
-            MKMapSnapshotter(options: options).start { snap, _ in cont.resume(returning: snap) }
-        }
-        guard let snapshot else { return nil }
-
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1.0
-        format.opaque = true
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-            let cg = ctx.cgContext
-            snapshot.image.draw(in: CGRect(origin: .zero, size: size))
-            UIColor.black.withAlphaComponent(0.2).setFill()
-            cg.fill(CGRect(origin: .zero, size: size))
-            let points = line.points()
-            let path = UIBezierPath()
-            for i in 0..<line.pointCount {
-                let p = snapshot.point(for: points[i].coordinate)
-                if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
-            }
-            stroke(path, in: cg, width: 7)
+        // Inside the sides, and clear of the cards above and below with room for the pin.
+        let closest = 0.7 / MKMapPointsPerMeterAtLatitude(rider.latitude)
+        let projection = Projection(
+            center: MKMapPoint(x: bounds.midX, y: bounds.midY),
+            anchor: CGPoint(x: size.width / 2, y: 166),
+            pixelsPerPoint: min(closest, 160 / max(bounds.width, 1), 150 / max(bounds.height, 1)),
+            heading: 0
+        )
+        return draw(size) { cg in
+            drawRoads(roads.filter(\.isMajor), projection, size, in: cg, scale: 0.35)
+            stroke(path(line, projection), in: cg, width: 7)
             fade(cg, size)
-            drawPin(cg, at: snapshot.point(for: points[line.pointCount - 1].coordinate))
-            drawRedDot(cg, at: snapshot.point(for: rider), showsHeading: false)
+            drawPin(cg, at: projection.pixel(line.points()[line.pointCount - 1]))
+            drawRedDot(cg, at: projection.pixel(me), showsHeading: false)
+        }.jpegData(compressionQuality: jpegQuality)
+    }
+
+    private static func draw(_ size: CGSize, _ body: (CGContext) -> Void) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            land.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            body(context.cgContext)
         }
-        return image.jpegData(compressionQuality: jpegQuality)
+    }
+
+    private static func path(_ line: MKPolyline, _ projection: Projection) -> UIBezierPath {
+        let path = UIBezierPath()
+        let points = line.points()
+        for i in 0..<line.pointCount {
+            let p = projection.pixel(points[i])
+            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+        }
+        return path
+    }
+
+    private static func drawRoads(_ roads: [MapRoad], _ projection: Projection, _ size: CGSize, in cg: CGContext, scale: CGFloat) {
+        // Everything on screen lies within this square, whichever way is up.
+        let reach = hypot(size.width, size.height) / projection.pixelsPerPoint
+        let visible = MKMapRect(x: projection.center.x - reach, y: projection.center.y - reach, width: reach * 2, height: reach * 2)
+        cg.setLineCap(.round)
+        cg.setLineJoin(.round)
+        cg.setStrokeColor(road.cgColor)
+        for item in roads where item.bounds.intersects(visible) {
+            cg.setLineWidth(max(1.5, item.width * scale))
+            cg.addLines(between: item.points.map(projection.pixel))
+            cg.strokePath()
+        }
     }
 
     private static func stroke(_ path: UIBezierPath, in cg: CGContext, width: CGFloat) {
@@ -151,7 +136,8 @@ enum MapFrameRenderer {
         for (color, width) in [(UIColor.black, width + 6), (accent, width)] {
             cg.setStrokeColor(color.cgColor)
             cg.setLineWidth(width)
-            cg.addPath(path.cgPath); cg.strokePath()
+            cg.addPath(path.cgPath)
+            cg.strokePath()
         }
     }
 

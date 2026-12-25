@@ -39,6 +39,9 @@ final class NavigationEngine: NSObject, ObservableObject {
     }
     @Published private(set) var roadSigns: RoadSigns?
     private var roadSignsTask: Task<Void, Never>?
+    /// Streets around the route, for the band's map.
+    private(set) var mapRoads: [MapRoad] = []
+    private var mapRoadsTask: Task<Void, Never>?
     /// When this trip began and how far it has gone, for the arrival screen.
     private(set) var tripStart: Date?
     private(set) var tripMeters: CLLocationDistance = 0
@@ -264,7 +267,18 @@ final class NavigationEngine: NSObject, ObservableObject {
     private func loadRoadSigns() {
         roadSignsTask?.cancel()
         roadSigns = nil
-        guard let route = activeRoute, route.polyline.pointCount >= 2, travelMode != .walk else { return }
+        mapRoadsTask?.cancel()
+        guard let route = activeRoute, route.polyline.pointCount >= 2 else {
+            mapRoads = []
+            return
+        }
+        // After a reroute the old streets stay until the new ones are here.
+        mapRoadsTask = Task { [weak self] in
+            guard let roads = await RoadSigns.loadRoads(along: route) else { return }
+            guard !Task.isCancelled, let self, self.activeRoute === route else { return }
+            self.mapRoads = roads
+        }
+        guard travelMode != .walk else { return }
         let motorcycle = travelMode == .motor
         roadSignsTask = Task { [weak self] in
             let signs = await RoadSigns.load(along: route, motorcycle: motorcycle)
@@ -409,6 +423,21 @@ final class NavigationEngine: NSObject, ObservableObject {
     private var hasArrived: Bool {
         guard let step = currentStep, step.maneuver == .arrive else { return false }
         return step.distanceMeters < 30
+    }
+
+    /// Where to draw the rider: on the route when close to it, and as far ahead as the band's picture
+    /// will be old by the time it shows. Never past the next turn, and never off a GPS fix that strayed.
+    func bandPosition(delay: TimeInterval) -> (coordinate: CLLocationCoordinate2D, heading: CLLocationDirection)? {
+        guard let here = userLocation else { return nil }
+        guard let route = activeRoute, let place = route.place(of: here.coordinate), place.offset <= 25 else {
+            return (here.coordinate, headingDegrees)
+        }
+        let toTurn = max(0, (currentStep?.distanceMeters ?? 0) - 5)
+        let ahead = min(Double(speedKmh) / 3.6 * delay, toTurn)
+        guard let spot = route.point(at: place.along + ahead) else { return (here.coordinate, headingDegrees) }
+        // Riding against the line means the route no longer fits, so do not pretend it does.
+        let off = abs((spot.bearing - headingDegrees + 540).truncatingRemainder(dividingBy: 360) - 180)
+        return off < 60 ? (spot.coordinate, spot.bearing) : (here.coordinate, headingDegrees)
     }
 
     /// Changes whenever the turns ahead do.

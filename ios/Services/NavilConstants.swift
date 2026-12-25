@@ -24,6 +24,8 @@ enum NavilConstants {
     static let mapRefreshHeadingDegrees = 15.0
     static let mapRefreshInterval: TimeInterval = 12
 
+    /// From taking the position to the finished picture on the band; an estimate until measured.
+    static let mapDelaySeconds = 2.0
     static let planRefreshInterval: TimeInterval = 15
     static let overviewRefreshInterval: TimeInterval = 60
     static let overviewRefreshMeters = 200.0

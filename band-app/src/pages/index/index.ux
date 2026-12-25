@@ -55,14 +55,18 @@
         <text class="{{speedClass}}">{{speed}}</text>
         <text if="{{speed.length < 3}}" class="unit">km/h</text>
       </div>
-      <text class="map-eta">{{eta}}</text>
+      <div class="map-eta">
+        <text class="{{etaClass}}">{{eta}}</text>
+      </div>
       <div class="dots">
         <div for="{{dots}}" class="{{$item}}"></div>
       </div>
     </stack>
 
     <stack if="{{view === 'turn'}}" class="screen" onswipe="onSwipe" onclick="showMap">
-      <text class="turn-eta">{{eta}}</text>
+      <div class="turn-eta">
+        <text class="{{etaClass}}">{{eta}}</text>
+      </div>
       <image class="turn-arrow" src="{{arrowSrc}}"></image>
       <div class="turn-dist">
         <image for="{{turnGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
@@ -205,9 +209,12 @@ const PAGES = ['overview', 'map', 'turn', 'list']
 const MAP_PAGE = 1
 // Any message to the phone holding this ends the trip; see MiBandBLEManager.swift.
 const END_COMMAND = 'bandnav-end'
+// The phone writes every 1.5 to 3 seconds. Silence this long means the picture is out of date.
+const STALE_MS = 10000
 
 let link = null
 let endTimer = null
+let lastHeard = 0
 
 const LAND_ARROWS = {
   STRAIGHT: '/common/arrows_land/straight.png',
@@ -320,6 +327,7 @@ export default {
     leftGlyphs: [],
     leftKm: '',
     etaTime: '',
+    etaClass: 'eta',
     ovSrc: '',
     next: [],
     rows: [],
@@ -344,6 +352,7 @@ export default {
   onInit() {
     this.updateClock()
     setInterval(() => this.updateClock(), 15000)
+    setInterval(() => this.checkStale(), 3000)
     this.purgeMapFiles()
 
     const conn = interconnect.instance()
@@ -400,6 +409,8 @@ export default {
           this.arrowSrc = ARROWS[msg.maneuver]
           this.landArrowSrc = LAND_ARROWS[msg.maneuver]
         }
+        lastHeard = Date.now()
+        this.etaClass = 'eta'
         this.eta = msg.eta ? msg.eta + ' 抵達' : ''
         this.etaTime = msg.eta || ''
         this.leftGlyphs = toGlyphs(msg.left || '', 'n')
@@ -546,6 +557,18 @@ export default {
       failed()
     }
     endTimer = setTimeout(failed, 5000)
+  },
+  // An old position that looks current is worse than none.
+  checkStale() {
+    const riding = this.view === 'near' || PAGES.indexOf(this.view) >= 0
+    if (!riding || Date.now() - lastHeard < STALE_MS) return
+    this.eta = '位置未更新'
+    this.etaClass = 'eta-stale'
+    this.hazardSrc = ''
+    if (this.view === 'near') {
+      this.isNear = false
+      this.showPage()
+    }
   },
   // First cue tells the side by feel: right is short-long, left is long-short.
   buzz(mode, maneuver) {
@@ -809,16 +832,23 @@ export default {
   justify-content: center;
   height: 46px;
 }
+.eta {
+  color: #b3b9c1;
+  font-size: 21px;
+}
+.eta-stale {
+  color: #e0906f;
+  font-size: 21px;
+  font-weight: bold;
+}
 .map-eta {
   margin-left: 46px;
   margin-top: 460px;
   width: 120px;
   height: 30px;
-  color: #b3b9c1;
-  font-size: 21px;
-  text-align: center;
-  lines: 1;
-  text-overflow: ellipsis;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
 }
 .pill {
   height: 36px;
@@ -866,11 +896,9 @@ export default {
   margin-top: 24px;
   width: 120px;
   height: 30px;
-  color: #b3b9c1;
-  font-size: 21px;
-  text-align: center;
-  lines: 1;
-  text-overflow: ellipsis;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
 }
 .turn-arrow {
   margin-left: 31px;

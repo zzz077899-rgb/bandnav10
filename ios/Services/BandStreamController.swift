@@ -18,6 +18,7 @@ final class BandStreamController {
     private var lastMapLocation: CLLocation?
     private var lastMapDate: Date = .distantPast
     private var lastMapLayout: MapFrameRenderer.Layout?
+    private var lastMapRoadCount = 0
     private var lastMapHeading: CLLocationDirection = 0
     private var lastMapManeuver: String = ""
     private var lastMapRouteId: ObjectIdentifier?
@@ -25,6 +26,7 @@ final class BandStreamController {
     private var lastPlanDate: Date = .distantPast
     private var lastOverviewRouteId: ObjectIdentifier?
     private var lastOverviewLocation: CLLocation?
+    private var lastOverviewHadNoRoads = false
     private var lastOverviewDate: Date = .distantPast
 
     init(navEngine: NavigationEngine, bleManager: MiBandBLEManager) {
@@ -143,7 +145,7 @@ final class BandStreamController {
     private func sendOverviewIfNeeded(_ step: NavStepInfo) async {
         guard orientation == "portrait", let route = navEngine.activeRoute, let here = navEngine.userLocation,
               bleManager.isAuthenticated, !bleManager.isInstallingRpk else { return }
-        let isNew = lastOverviewRouteId != ObjectIdentifier(route)
+        let isNew = lastOverviewRouteId != ObjectIdentifier(route) || (lastOverviewHadNoRoads && !navEngine.mapRoads.isEmpty)
         let moved = lastOverviewLocation.map { here.distance(from: $0) } ?? .infinity
         guard isNew || (moved >= NavilConstants.overviewRefreshMeters
             && Date().timeIntervalSince(lastOverviewDate) >= NavilConstants.overviewRefreshInterval) else { return }
@@ -152,7 +154,8 @@ final class BandStreamController {
         lastOverviewRouteId = ObjectIdentifier(route)
         lastOverviewLocation = here
         lastOverviewDate = Date()
-        if let jpeg = await MapFrameRenderer.renderOverview(route: route, rider: here.coordinate) {
+        lastOverviewHadNoRoads = navEngine.mapRoads.isEmpty
+        if let jpeg = MapFrameRenderer.renderOverview(route: route, roads: navEngine.mapRoads, rider: here.coordinate) {
             bleManager.latestOverviewImage = UIImage(data: jpeg)
             await bleManager.sendNavFrame(jpegData: jpeg, kind: "ov")
             mapSent = true
@@ -229,19 +232,24 @@ final class BandStreamController {
             || headingDelta >= NavilConstants.mapRefreshHeadingDegrees
             || moved >= NavilConstants.mapRefreshMeters
             || elapsed >= NavilConstants.mapRefreshInterval
+            || lastMapRoadCount != navEngine.mapRoads.count
             || lastMapLayout != layout else { return }
 
         lastMapLocation = loc
         lastMapDate = Date()
         lastMapLayout = layout
+        lastMapRoadCount = navEngine.mapRoads.count
         lastMapHeading = heading
         lastMapManeuver = maneuver
         lastMapRouteId = routeId
 
-        if let jpeg = await MapFrameRenderer.renderDarkSegmentMap(
-            center: loc.coordinate,
-            headingDegrees: heading,
+        // Every chunk takes its time on the air, so aim the picture at when it will be seen.
+        guard let position = navEngine.bandPosition(delay: NavilConstants.mapDelaySeconds) else { return }
+        if let jpeg = MapFrameRenderer.renderSegment(
+            center: position.coordinate,
+            headingDegrees: position.heading,
             route: route,
+            roads: navEngine.mapRoads,
             layout: layout
         ) {
             bleManager.latestDarkMapImage = UIImage(data: jpeg)

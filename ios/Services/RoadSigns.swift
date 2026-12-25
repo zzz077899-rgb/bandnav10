@@ -1,6 +1,23 @@
 import CoreLocation
 import MapKit
 
+/// A street to draw on the band's map.
+struct MapRoad {
+    let points: [MKMapPoint]
+    let bounds: MKMapRect
+    /// In pixels at one metre to a pixel.
+    let width: CGFloat
+    let isMajor: Bool
+
+    init(points: [MKMapPoint], kind: String) {
+        self.points = points
+        bounds = points.reduce(MKMapRect.null) { $0.union(MKMapRect(x: $1.x, y: $1.y, width: 0, height: 0)) }
+        let base = kind.replacingOccurrences(of: "_link", with: "")
+        isMajor = ["motorway", "trunk", "primary", "secondary"].contains(base)
+        width = isMajor ? 15 : base == "tertiary" ? 11 : 7
+    }
+}
+
 /// Speed limits, speed cameras and traffic lights along one route, from OpenStreetMap.
 /// OSM is not complete, so anything it does not know is simply left out.
 struct RoadSigns {
@@ -94,6 +111,34 @@ struct RoadSigns {
             guard let data = await post(query, to: server),
                   let elements = try? JSONDecoder().decode(Response.self, from: data).elements else { continue }
             return build(elements, route: route, motorcycle: motorcycle)
+        }
+        return nil
+    }
+
+    /// Every street within sight of the route. Apart from the signs, because it is a bigger download.
+    static func loadRoads(along route: NavRoute) async -> [MapRoad]? {
+        let line = route.sampled(maxPoints: 120)
+            .map { String(format: "%.5f,%.5f", $0.latitude, $0.longitude) }
+            .joined(separator: ",")
+        guard !line.isEmpty else { return nil }
+        let query = """
+        [out:json][timeout:25];
+        way(around:220,\(line))[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"];
+        out tags geom;
+        """
+        for server in servers {
+            if Task.isCancelled { return nil }
+            guard let data = await post(query, to: server) else { continue }
+            let roads = await Task.detached { () -> [MapRoad]? in
+                guard let elements = try? JSONDecoder().decode(Response.self, from: data).elements else { return nil }
+                return elements.compactMap { element in
+                    guard let geometry = element.geometry, geometry.count >= 2 else { return nil }
+                    return MapRoad(points: geometry.map {
+                        MKMapPoint(CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon))
+                    }, kind: element.tags?["highway"] ?? "")
+                }
+            }.value
+            if let roads { return roads }
         }
         return nil
     }
