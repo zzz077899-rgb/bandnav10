@@ -101,7 +101,7 @@ struct BandSetupTabView: View {
 
                         HStack {
                             Button("連線") {
-                                bleManager.connectDirectly()
+                                bleManager.connectDirectly(userInitiated: true)
                             }
                             .buttonStyle(.borderedProminent)
 

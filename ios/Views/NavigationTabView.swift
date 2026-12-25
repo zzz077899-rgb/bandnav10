@@ -20,7 +20,7 @@ struct NavigationTabView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Button {
-                    bleManager.connectDirectly()
+                    bleManager.connectDirectly(userInitiated: true)
                 } label: {
                     HStack(spacing: 6) {
                         Circle()
@@ -218,7 +218,7 @@ struct NavigationTabView: View {
 
     private func sendMapToBand() async {
         guard bleManager.isAuthenticated else {
-            bleManager.connectDirectly()
+            bleManager.connectDirectly(userInitiated: true)
             return
         }
         await refreshBandFrame()

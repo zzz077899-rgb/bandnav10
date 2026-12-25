@@ -37,7 +37,11 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     var hasPendingWrites: Bool { !writeQueue.isEmpty }
     private var sessionKeys: MiWearProtocol.SessionKeys?
     private var phoneNonce = Data()
-    private var pendingAuthKey: Data?
+    /// Most likely first. The band's reply decides which one is right.
+    private var candidateKeys: [String] = []
+    private var isReadingKeys = false
+    /// Set after no key matched, so background retries do not hammer the band.
+    private var keyRejected = false
     private var txSeq: UInt8 = 2
     private var handshakeTimeout: Task<Void, Never>?
     /// Overrides the "偽裝成 Android" setting while revealing a freshly installed app.
@@ -75,80 +79,86 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     // MARK: - Zero-Input Folder Auto-Connect
 
     func loadSavedMiFitnessFolderAndConnect() {
-        if let url = MiFitnessKeyReader.resolveSavedFolderURL() {
-            applyMiFitnessFolder(url: url)
-            return
-        }
-        if let info = MiFitnessKeyReader.loadManualKey(),
-           let keyHex = info.encryptKeyHex,
-           let keyData = Data(hexString: keyHex),
-           keyData.count == 16 {
+        if let info = MiFitnessKeyReader.loadManualKey(), let keyHex = info.encryptKeyHex {
             pairingInfo = info
-            pendingAuthKey = keyData
-            appendLog("Manual authKey loaded (\(info.encryptKeyPreview ?? ""))")
+            candidateKeys = [keyHex]
+            appendLog("使用已儲存的金鑰")
             connectDirectly()
-            return
+        } else if let url = MiFitnessKeyReader.resolveSavedFolderURL() {
+            applyMiFitnessFolder(url: url)
+        } else {
+            appendLog("請到「設定」選擇小米運動健康資料夾")
         }
-        appendLog("Select the Mi Fitness folder or enter a 32-hex authKey in the Settings tab.")
     }
 
     @discardableResult
     func applyManualAuthKey(_ rawHex: String) -> Bool {
-        guard let info = MiFitnessKeyReader.saveManualKey(rawHex),
-              let keyHex = info.encryptKeyHex,
-              let keyData = Data(hexString: keyHex),
-              keyData.count == 16 else {
-            appendLog("Invalid authKey (must be 32 hex characters).")
+        guard let info = MiFitnessKeyReader.saveManualKey(rawHex), let keyHex = info.encryptKeyHex else {
+            appendLog("金鑰格式不對，要 32 個 0-9、a-f 字元")
             return false
         }
         pairingInfo = info
-        pendingAuthKey = keyData
-        appendLog("Manual authKey saved (\(info.encryptKeyPreview ?? ""))")
-        connectDirectly()
+        candidateKeys = [keyHex]
+        appendLog("已儲存手動輸入的金鑰")
+        connectDirectly(userInitiated: true)
         return true
     }
 
     func applyMiFitnessFolder(url: URL) {
-        do {
-            let info = try MiFitnessKeyReader.scanFolder(url: url)
-            pairingInfo = info
-            if let keyHex = info.encryptKeyHex, let keyData = Data(hexString: keyHex), keyData.count == 16 {
-                pendingAuthKey = keyData
-                appendLog("Mi Fitness key OK (\(info.deviceName), \(info.encryptKeyPreview ?? ""))")
-                connectDirectly()
+        guard !isReadingKeys else { return }
+        isReadingKeys = true
+        keyRejected = false
+        connectionStatus = "讀取金鑰中…"
+        appendLog("正在讀取小米運動健康資料夾…")
+        Task { @MainActor in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try MiFitnessKeyReader.scanFolder(url: url) }
+            }.value
+            isReadingKeys = false
+            switch result {
+            case .success(let info):
+                pairingInfo = info
+                candidateKeys = info.candidateKeys
+                appendLog("找到 \(info.candidateKeys.count) 組候選金鑰，連上手環後會自動比對")
+                connectDirectly(userInitiated: true)
+            case .failure(let error):
+                connectionStatus = "找不到金鑰"
+                appendLog("讀取資料夾失敗：\(error.localizedDescription)")
             }
-        } catch {
-            appendLog("Folder Mi Fitness error: \(error.localizedDescription)")
         }
     }
 
     /// Grabs the already-paired Mi Band 10 straight from iOS without asking for a MAC address!
-    func connectDirectly() {
+    /// `userInitiated` restarts an attempt that is stuck instead of ignoring the tap.
+    func connectDirectly(userInitiated: Bool = false) {
+        if userInitiated {
+            keyRejected = false
+            if isAuthenticated {
+                appendLog("手環已經連線")
+                return
+            }
+            if let stuck = activePeripheral { drop(stuck) }
+        }
+        guard !keyRejected, !isReadingKeys else { return }
         guard centralManager.state == .poweredOn else {
             appendLog("Bluetooth is not on (\(bluetoothState))")
             return
         }
         // The stream loop calls this every tick: do not restart an attempt that is already running.
         if let p = activePeripheral, p.state != .disconnected { return }
-        if pendingAuthKey == nil, let url = MiFitnessKeyReader.resolveSavedFolderURL() {
-            if let info = try? MiFitnessKeyReader.scanFolder(url: url),
-               let keyHex = info.encryptKeyHex,
-               let keyData = Data(hexString: keyHex) {
-                pairingInfo = info
-                pendingAuthKey = keyData
+        guard !candidateKeys.isEmpty else {
+            if let url = MiFitnessKeyReader.resolveSavedFolderURL() {
+                applyMiFitnessFolder(url: url)
+                return
             }
-        }
-        guard pendingAuthKey != nil else {
-            connectionStatus = "選擇小米運動健康資料夾"
+            connectionStatus = "請先選擇小米運動健康資料夾"
             appendLog("Select the Mi Fitness folder first to read the encryptKey.")
             return
         }
 
         let connected = centralManager.retrieveConnectedPeripherals(withServices: [svcFE95, svcBattery, svcDevInfo])
-        if let band = connected.first(where: {
-            let n = $0.name ?? ""
-            return n.localizedCaseInsensitiveContains("band") || n.localizedCaseInsensitiveContains("xiaomi")
-        }) ?? connected.first {
+        // Never fall back to "any" device: earbuds and watches expose the same battery service.
+        if let band = connected.first(where: { Self.isBandName($0.name ?? "") }) {
             appendLog("Found a band paired with iOS: \(band.name ?? "Xiaomi Band")")
             connect(peripheral: band)
         } else if let band = lastBand() {
@@ -157,9 +167,14 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             connect(peripheral: band)
             scanIfNotConnected(band, afterNs: 12_000_000_000)
         } else {
+            if isScanning && !userInitiated { return }
             appendLog("Band not in retrieveConnectedPeripherals, falling back to BLE scan...")
             startScan()
         }
+    }
+
+    nonisolated static func isBandName(_ name: String) -> Bool {
+        ["band", "xiaomi", "redmi", "小米", "手环", "手環"].contains { name.localizedCaseInsensitiveContains($0) }
     }
 
     private static let lastBandKey = "last_band_peripheral_id"
@@ -249,6 +264,23 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         sessionKeys = nil
         rxBuffer = Data()
         writeQueue.removeAll()
+    }
+
+    /// A saved key goes stale when the band is paired again, so read the folder once more before giving up.
+    private func rejectKeys() {
+        let tried = candidateKeys.count
+        let wasSavedKey = pairingInfo?.candidateKeys.isEmpty ?? true
+        if let peripheral = activePeripheral { drop(peripheral) }
+        candidateKeys = []
+        if wasSavedKey, let url = MiFitnessKeyReader.resolveSavedFolderURL() {
+            appendLog("已儲存的金鑰不符，重新讀取資料夾")
+            MiFitnessKeyReader.clearManualKey()
+            applyMiFitnessFolder(url: url)
+            return
+        }
+        keyRejected = true
+        connectionStatus = "金鑰不符（試了 \(tried) 組）"
+        appendLog("手環已回應，但 \(tried) 組金鑰都不符")
     }
 
     /// A connected but silent band would otherwise stay in "驗證中…" forever.
@@ -397,7 +429,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     }
 
     private func beginAuthHandshake() {
-        guard pendingAuthKey != nil, charRx5E != nil, charTx5F != nil else { return }
+        guard !candidateKeys.isEmpty, charRx5E != nil, charTx5F != nil else { return }
         txSeq = 2
         authStage = .waitSessionConfig
         connectionStatus = "驗證中…"
@@ -435,21 +467,32 @@ final class MiBandBLEManager: NSObject, ObservableObject {
 
         case .waitWatchNonce:
             guard frame.type == MiWearProtocol.pktData,
-                  let data = MiWearProtocol.unpackData(frame.body),
-                  let authKey = pendingAuthKey else { return }
+                  let data = MiWearProtocol.unpackData(frame.body) else { return }
             let cmd = MiWearProtocol.parsePb(data.payload)
             let auth = cmd.firstBytes(3).map(MiWearProtocol.parsePb)
             let wnMsg = auth?.firstBytes(31).map(MiWearProtocol.parsePb)
             guard let watchNonce = wnMsg?.firstBytes(1),
                   let watchHmac = wnMsg?.firstBytes(2) else { return }
 
-            let keys = MiWearProtocol.deriveSessionKeys(authKey16: authKey, phoneNonce: phoneNonce, watchNonce: watchNonce)
-            guard MiWearProtocol.verifyWatchHmac(decKey: keys.decKey, watchNonce: watchNonce, phoneNonce: phoneNonce, watchHmac: watchHmac) else {
-                // Retrying with the same key cannot succeed.
-                if let peripheral = activePeripheral { drop(peripheral) }
-                connectionStatus = "金鑰不符"
-                appendLog("Watch HMAC mismatch, check the Mi Fitness folder.")
+            // The band proves which key it holds, so every candidate is checked here, on the phone.
+            var matched: (hex: String, keys: MiWearProtocol.SessionKeys)?
+            for hex in candidateKeys {
+                guard let authKey = Data(hexString: hex), authKey.count == 16 else { continue }
+                let derived = MiWearProtocol.deriveSessionKeys(authKey16: authKey, phoneNonce: phoneNonce, watchNonce: watchNonce)
+                if MiWearProtocol.verifyWatchHmac(decKey: derived.decKey, watchNonce: watchNonce, phoneNonce: phoneNonce, watchHmac: watchHmac) {
+                    matched = (hex, derived)
+                    break
+                }
+            }
+            guard let matched else {
+                rejectKeys()
                 return
+            }
+            let keys = matched.keys
+            if candidateKeys.count > 1 {
+                appendLog("金鑰比對成功（來自 \(pairingInfo?.candidateSources[matched.hex] ?? "資料夾")）")
+                pairingInfo = MiFitnessKeyReader.saveManualKey(matched.hex)
+                candidateKeys = [matched.hex]
             }
             sessionKeys = keys
             // Experiment: once the iOS bond exists, try identifying as Android (0).
@@ -587,9 +630,7 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
             ?? "未知裝置"
         let serviceUUIDs = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
         let hasXiaomiUUID = serviceUUIDs.contains { ["FE95", "FEE0", "FEE1"].contains($0.uuidString.uppercased()) }
-        let nameMatches = name.localizedCaseInsensitiveContains("xiaomi")
-            || name.localizedCaseInsensitiveContains("mi band")
-            || name.localizedCaseInsensitiveContains("smart band")
+        let nameMatches = Self.isBandName(name)
         let likelyXiaomi = hasXiaomiUUID || nameMatches
         guard likelyXiaomi else { return }
 

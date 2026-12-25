@@ -58,6 +58,8 @@ struct BandPairingInfo: Equatable {
     let encryptKeyHex: String?
     let encryptKeyPreview: String?
     let sourceFile: String
+    var candidateKeys: [String] = []
+    var candidateSources: [String: String] = [:]
 }
 
 struct DiscoveredBandDevice: Identifiable, Equatable {

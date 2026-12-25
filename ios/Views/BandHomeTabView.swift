@@ -71,7 +71,7 @@ struct BandHomeTabView: View {
                         if bleManager.isAuthenticated {
                             bleManager.disconnect()
                         } else if bleManager.pairingInfo != nil {
-                            bleManager.connectDirectly()
+                            bleManager.connectDirectly(userInitiated: true)
                         } else {
                             onOpenTab(.settings)
                         }

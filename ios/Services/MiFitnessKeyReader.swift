@@ -14,14 +14,13 @@ enum MiFitnessKeyReader {
             .filter { $0.isHexDigit }
         guard cleaned.count == 32 else { return nil }
         UserDefaults.standard.set(cleaned, forKey: manualKeyDefaultsKey)
-        let preview = "\(cleaned.prefix(4))••••\(cleaned.suffix(4))"
         return BandPairingInfo(
             deviceName: "Xiaomi Smart Band 10",
             macAddress: nil,
             hasEncryptKey: true,
             encryptKeyHex: cleaned,
-            encryptKeyPreview: preview,
-            sourceFile: "Manual"
+            encryptKeyPreview: "已儲存",
+            sourceFile: "已儲存的金鑰"
         )
     }
 
@@ -29,15 +28,18 @@ enum MiFitnessKeyReader {
         guard let key = UserDefaults.standard.string(forKey: manualKeyDefaultsKey), key.count == 32 else {
             return nil
         }
-        let preview = "\(key.prefix(4))••••\(key.suffix(4))"
         return BandPairingInfo(
             deviceName: "Xiaomi Smart Band 10",
             macAddress: nil,
             hasEncryptKey: true,
             encryptKeyHex: key,
-            encryptKeyPreview: preview,
-            sourceFile: "Manual"
+            encryptKeyPreview: "已儲存",
+            sourceFile: "已儲存的金鑰"
         )
+    }
+
+    static func clearManualKey() {
+        UserDefaults.standard.removeObject(forKey: manualKeyDefaultsKey)
     }
 
     struct ScanError: LocalizedError {
@@ -91,7 +93,7 @@ enum MiFitnessKeyReader {
         let fm = FileManager.default
         guard let enumerator = fm.enumerator(
             at: url,
-            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey],
             options: []
         ) else {
             throw ScanError(message: "Cannot open the Mi Fitness folder.")
@@ -101,100 +103,38 @@ enum MiFitnessKeyReader {
             "jpg", "jpeg", "png", "gif", "webp", "heic", "mp4", "mov", "mp3", "aac", "wav",
             "zip", "gz", "rpk", "ttf", "otf", "pdf", "lottie", "svga"
         ])
-        var foundKey: String?
-        var foundMac: String?
-        var foundName: String?
-        var sourceFile: String?
-        var totalFiles = 0
-        var scannedFiles = 0
-        var extCounts: [String: Int] = [:]
-        var dbFiles: [String] = []
-
-        let keyPattern = try NSRegularExpression(
-            pattern: #"(?:encrypt[_-]?key|auth[_-]?key|bind[_-]?key|enc[_-]?key|device[_-]?key|token|secret)[^A-Fa-f0-9]{0,20}([A-Fa-f0-9]{32})|"key"\s*:\s*"([A-Fa-f0-9]{32})""#,
-            options: [.caseInsensitive]
-        )
-        let macPattern = try NSRegularExpression(
-            pattern: #"\b([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\b"#,
-            options: []
-        )
-
+        var files: [(url: URL, modified: Date)] = []
         for case let fileURL as URL in enumerator {
-            let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard values?.isRegularFile == true else { continue }
-            totalFiles += 1
-            let ext = fileURL.pathExtension.lowercased()
-            extCounts[ext.isEmpty ? "(none)" : ext, default: 0] += 1
-            if ext.contains("db") || ext.contains("sqlite"), dbFiles.count < 12 {
-                dbFiles.append(fileURL.lastPathComponent)
-            }
+            let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
+            guard values?.isRegularFile == true, !skippedExtensions.contains(fileURL.pathExtension.lowercased()) else { continue }
+            let size = values?.fileSize ?? 0
+            guard size > 0 && size <= 32 * 1024 * 1024 else { continue }
+            files.append((fileURL, values?.contentModificationDate ?? .distantPast))
+        }
 
-            let fileSize = values?.fileSize ?? 0
-            // Skip oversized files to keep scan fast on iPhone SE.
-            guard fileSize > 0 && fileSize <= 32 * 1024 * 1024 else { continue }
-            if skippedExtensions.contains(ext) { continue }
-
-            guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe) else { continue }
-            scannedFiles += 1
-
-            let text: String
-            if data.starts(with: Data("bplist".utf8)),
-               let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) {
-                text = String(describing: plist)
-            } else {
-                // Latin-1 keeps every byte, so ASCII hex inside SQLite/binary blobs stays searchable.
-                text = String(data: data, encoding: .isoLatin1) ?? ""
-            }
-            let range = NSRange(text.startIndex..., in: text)
-
-            if foundKey == nil,
-               let match = keyPattern.firstMatch(in: text, options: [], range: range) {
-                let captureRange = match.range(at: 1).location != NSNotFound
-                    ? match.range(at: 1)
-                    : match.range(at: 2)
-                if let keyRange = Range(captureRange, in: text) {
-                    foundKey = String(text[keyRange]).lowercased()
-                    sourceFile = fileURL.lastPathComponent
-                }
-            }
-
-            if foundMac == nil,
-               let match = macPattern.firstMatch(in: text, options: [], range: range),
-               let macRange = Range(match.range(at: 1), in: text) {
-                foundMac = String(text[macRange]).uppercased()
-            }
-
-            if foundName == nil {
-                if text.localizedCaseInsensitiveContains("Smart Band 10") {
-                    foundName = "Xiaomi Smart Band 10"
-                } else if text.localizedCaseInsensitiveContains("Mi Band 10") {
-                    foundName = "Xiaomi Mi Band 10"
-                }
-            }
-
-            if foundKey != nil && foundMac != nil {
-                break
+        // Newest first: the current band's key is the one written last.
+        var finder = KeyCandidateFinder()
+        for file in files.sorted(by: { $0.modified > $1.modified }) {
+            autoreleasepool {
+                guard let data = try? Data(contentsOf: file.url, options: .mappedIfSafe) else { return }
+                finder.scan(data, source: file.url.lastPathComponent)
             }
         }
 
-        if let key = foundKey {
-            saveFolderBookmark(for: url)
-            let preview = "\(key.prefix(4))••••\(key.suffix(4))"
-            return BandPairingInfo(
-                deviceName: foundName ?? "Xiaomi Smart Band 10",
-                macAddress: foundMac,
-                hasEncryptKey: true,
-                encryptKeyHex: key,
-                encryptKeyPreview: preview,
-                sourceFile: sourceFile ?? url.lastPathComponent
-            )
+        let keys = finder.keys
+        guard let first = keys.first else {
+            throw ScanError(message: "資料夾裡找不到金鑰（檢查了 \(files.count) 個檔案）。請確認選的是小米運動健康的整個資料夾。")
         }
-
-        let topExts = extCounts.sorted { $0.value > $1.value }.prefix(8)
-            .map { "\($0.key):\($0.value)" }.joined(separator: " ")
-        let dbList = dbFiles.isEmpty ? "-" : dbFiles.joined(separator: ", ")
-        throw ScanError(
-            message: "No 32-hex encryptKey found as text in this folder (\(scannedFiles)/\(totalFiles) files checked). Extensions: \(topExts). DB: \(dbList). The key may be encrypted or not stored locally: enter the authKey manually."
+        saveFolderBookmark(for: url)
+        return BandPairingInfo(
+            deviceName: "Xiaomi Smart Band 10",
+            macAddress: nil,
+            hasEncryptKey: true,
+            encryptKeyHex: first,
+            encryptKeyPreview: "找到 \(keys.count) 組候選",
+            sourceFile: "\(files.count) 個檔案",
+            candidateKeys: keys,
+            candidateSources: finder.sources
         )
     }
 }
