@@ -24,6 +24,9 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     @Published var isInstallingRpk: Bool = false
     @Published var rpkStatus: String?
     @Published var latestDarkMapImage: UIImage?
+    @Published var latestOverviewImage: UIImage?
+    /// The rider pressed End on the band.
+    var onEndPressed: (() -> Void)?
     @Published var batteryPercent: Int?
     @Published var firmwareVersion: String?
 
@@ -416,8 +419,12 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         streamer.launchBandApp()
     }
 
-    func sendNavFrame(jpegData: Data) async {
-        await streamer.sendNavFrame(jpegData: jpegData)
+    func sendNavFrame(jpegData: Data, kind: String = "map") async {
+        await streamer.sendNavFrame(jpegData: jpegData, kind: kind)
+    }
+
+    func sendPlan(destination: String, next: [NavStepInfo]) {
+        streamer.sendPlan(destination: destination, next: next)
     }
 
     func installBundledRpk() async {
@@ -597,6 +604,12 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             }
             if cmd.firstVarint(1) == 2 {
                 readSystemInfo(cmd)
+            }
+            // The wrapping around a band app's message is undocumented, so look for the command itself.
+            if cmd.firstVarint(1) == 20, decoded.range(of: Data(NavilConstants.bandEndCommand.utf8)) != nil {
+                appendLog("手環按了結束導航")
+                onEndPressed?()
+                return
             }
             if cmd.firstVarint(1) == 20, let rpkMsg = cmd.firstBytes(22).map(MiWearProtocol.parsePb) {
                 if let rpkList = rpkMsg.firstBytes(1).map(MiWearProtocol.parsePb) {

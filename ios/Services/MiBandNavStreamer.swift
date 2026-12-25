@@ -50,11 +50,24 @@ final class MiBandNavStreamer {
 
     func sendNavIdle(packageName: String = NavilConstants.bandPackage) {
         link.latestDarkMapImage = nil
+        link.latestOverviewImage = nil
         guard link.isAuthenticated, !link.isInstallingRpk, let fp = link.appFingerprints[packageName] else { return }
         guard let json = try? JSONSerialization.data(withJSONObject: ["type": "idle"]) else { return }
         let msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json)
         link.sendEncryptedCommand(msgCmd)
         link.appendLog("Band set to standby.")
+    }
+
+    /// The turns after the current one, for the band's list page.
+    func sendPlan(packageName: String = NavilConstants.bandPackage, destination: String, next: [NavStepInfo]) {
+        guard link.isAuthenticated, !link.isInstallingRpk, !isSendingFrame, let fp = link.appFingerprints[packageName] else { return }
+        let obj: [String: Any] = [
+            "type": "plan",
+            "dest": destination,
+            "next": next.map { ["m": $0.maneuver.velaKey, "d": $0.formattedDistance, "s": $0.streetName] }
+        ]
+        guard let json = try? JSONSerialization.data(withJSONObject: obj) else { return }
+        link.sendEncryptedCommand(MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json))
     }
 
     func launchBandApp(packageName: String = NavilConstants.bandPackage, uri: String = "/pages/index") {
@@ -64,7 +77,7 @@ final class MiBandNavStreamer {
         link.appendLog("Opening Navil on Mi Band 10 (\(uri))...")
     }
 
-    func sendNavFrame(packageName: String = NavilConstants.bandPackage, jpegData: Data) async {
+    func sendNavFrame(packageName: String = NavilConstants.bandPackage, jpegData: Data, kind: String = "map") async {
         guard link.isAuthenticated, !link.isInstallingRpk, !isSendingFrame, let fp = link.appFingerprints[packageName] else { return }
         isSendingFrame = true
         defer { isSendingFrame = false }
@@ -79,7 +92,7 @@ final class MiBandNavStreamer {
             link.sendEncryptedCommand(MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: data))
         }
 
-        sendJson(["type": "jb", "id": id, "n": total])
+        sendJson(["type": "jb", "id": id, "n": total, "kind": kind])
         try? await Task.sleep(nanoseconds: 140_000_000)
 
         let chars = Array(b64)

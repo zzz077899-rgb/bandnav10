@@ -13,71 +13,107 @@
       <text class="idle-status">{{status}}</text>
     </div>
 
-    <!-- Riding: every block is a direct <stack> child placed by its margins (Vela FW 2.3.98 safe) -->
-    <stack if="{{view === 'nav'}}" class="screen">
+    <!-- On a route: four pages, swiped up and down. Every block is a direct <stack> child placed
+         by its margins (Vela FW 2.3.98 safe). -->
+    <stack if="{{view === 'overview'}}" class="screen" onswipe="onSwipe" onclick="showMap">
+      <div class="ov-wrap">
+        <image if="{{ovSrc}}" class="ov" src="{{ovSrc}}"></image>
+      </div>
+      <image class="card-top" src="/common/cards/top.png"></image>
+      <image class="card-bottom" src="/common/cards/bottom.png"></image>
+      <div class="ov-minutes">
+        <image for="{{leftGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+        <text class="ov-unit">分鐘</text>
+      </div>
+      <text class="ov-km">{{leftKm}}</text>
+      <text class="ov-eta">{{etaTime}}</text>
+      <text class="ov-dest">{{dest}}</text>
+      <div class="dots">
+        <div for="{{dots}}" class="{{$item}}"></div>
+      </div>
+    </stack>
+
+    <stack if="{{view === 'map'}}" class="screen" onswipe="onSwipe" onclick="showTurn">
       <div class="map-wrap">
         <image if="{{mapSrc}}" class="map" src="{{mapSrc}}"></image>
       </div>
-      <image class="rim-tr" src="{{rimTr}}"></image>
-      <image class="rim-br" src="{{rimBr}}"></image>
-      <image class="rim-bl" src="{{rimBl}}"></image>
-      <image class="rim-tl" src="{{rimTl}}"></image>
-      <div class="side-r"></div>
-      <div class="side-l"></div>
-      <div class="side-r-on" style="height:{{sideR}}px;"></div>
-      <div class="side-l-on" style="margin-top:{{sideLTop}}px;height:{{sideL}}px;"></div>
-      <text class="clock">{{clock}}</text>
-      <image class="arrow" src="{{arrowSrc}}"></image>
-      <div class="dist">
+      <image class="card-top" src="/common/cards/top.png"></image>
+      <image class="card-bottom" src="/common/cards/bottom.png"></image>
+      <image class="map-arrow" src="{{arrowSrc}}"></image>
+      <div class="map-dist">
         <image for="{{distGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
       </div>
-      <text class="street">{{street}}</text>
-      <div if="{{hazardSrc}}" class="hazard-wrap">
-        <div class="hazard">
-          <image class="hazard-icon" src="{{hazardSrc}}"></image>
-          <text class="hazard-text">{{hazardText}}</text>
+      <text class="map-street">{{street}}</text>
+      <div if="{{hazardSrc}}" class="map-hazard">
+        <div class="pill">
+          <image class="pill-icon" src="{{hazardSrc}}"></image>
+          <text class="pill-text">{{hazardText}}</text>
         </div>
       </div>
-      <div class="speed-row">
+      <div class="map-speed">
         <image if="{{limitSrc}}" class="limit" src="{{limitSrc}}"></image>
         <text class="{{speedClass}}">{{speed}}</text>
         <text if="{{speed.length < 3}}" class="unit">km/h</text>
       </div>
-      <text class="eta">{{eta}}</text>
-    </stack>
-
-    <!-- Mini map: the phone draws the map with the rider as a red dot -->
-    <stack if="{{view === 'map'}}" class="screen">
-      <div class="big-map-wrap">
-        <image if="{{mapSrc}}" class="big-map" src="{{mapSrc}}"></image>
-      </div>
-      <div class="{{panelClass}}"></div>
-      <div if="{{hazardSrc}}" class="map-hazard-wrap">
-        <div class="hazard">
-          <image class="hazard-icon" src="{{hazardSrc}}"></image>
-          <text class="hazard-text">{{hazardText}}</text>
-        </div>
-      </div>
-      <div class="map-turn">
-        <image class="map-arrow" src="{{mapArrowSrc}}"></image>
-        <image for="{{distGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
-      </div>
-      <text class="map-street">{{street}}</text>
-      <div class="map-speed-row">
-        <image if="{{limitSrc}}" class="map-limit" src="{{limitSrc}}"></image>
-        <text class="{{speedClass}}">{{speed}}</text>
-        <text if="{{speed.length < 3}}" class="unit-light">km/h</text>
+      <text class="map-eta">{{eta}}</text>
+      <div class="dots">
+        <div for="{{dots}}" class="{{$item}}"></div>
       </div>
     </stack>
 
-    <!-- Turn coming up: nothing but the turn -->
-    <stack if="{{view === 'turn'}}" class="screen turn-bg">
-      <image class="arrow-big" src="{{arrowBigSrc}}"></image>
+    <stack if="{{view === 'turn'}}" class="screen" onswipe="onSwipe" onclick="showMap">
+      <text class="turn-eta">{{eta}}</text>
+      <image class="turn-arrow" src="{{arrowSrc}}"></image>
       <div class="turn-dist">
         <image for="{{turnGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
       </div>
       <text class="turn-street">{{street}}</text>
-      <div class="turn-speed-row">
+      <div if="{{chipText}}" class="turn-chip">
+        <div class="pill-big">
+          <text if="{{chipLabel}}" class="pill-label">{{chipLabel}}</text>
+          <image class="pill-icon-big" src="{{chipSrc}}"></image>
+          <text class="pill-text">{{chipText}}</text>
+        </div>
+      </div>
+      <div class="turn-speed">
+        <image if="{{limitSrc}}" class="limit" src="{{limitSrc}}"></image>
+        <text class="{{speedClass}}">{{speed}}</text>
+        <text if="{{speed.length < 3}}" class="unit">km/h</text>
+      </div>
+      <div class="dots">
+        <div for="{{dots}}" class="{{$item}}"></div>
+      </div>
+    </stack>
+
+    <stack if="{{view === 'list'}}" class="screen" onswipe="onSwipe">
+      <text class="list-title">接下來</text>
+      <div class="rows">
+        <div for="{{rows}}" class="{{$item.box}}">
+          <image class="row-arrow" src="{{$item.src}}"></image>
+          <div class="row-words">
+            <text class="row-dist">{{$item.d}}</text>
+            <text class="row-street">{{$item.s}}</text>
+          </div>
+        </div>
+      </div>
+      <div class="end-wrap">
+        <div class="end" onclick="onEnd">
+          <text class="end-text">{{endLabel}}</text>
+        </div>
+      </div>
+      <div class="dots">
+        <div for="{{dots}}" class="{{$item}}"></div>
+      </div>
+    </stack>
+
+    <!-- At the turn: comes up by itself and leaves by itself -->
+    <stack if="{{view === 'near'}}" class="screen near-bg">
+      <image class="arrow-big" src="{{arrowBigSrc}}"></image>
+      <div class="near-dist">
+        <image for="{{turnGlyphs}}" style="width:{{$item.w}}px;height:{{$item.h}}px;" src="{{$item.src}}"></image>
+      </div>
+      <text class="near-street">{{street}}</text>
+      <div class="near-speed">
         <image if="{{limitSrc}}" class="limit" src="{{limitSrc}}"></image>
         <text class="{{speedClass}}">{{speed}}</text>
         <text if="{{speed.length < 3}}" class="unit-light">km/h</text>
@@ -87,7 +123,7 @@
     <div if="{{view === 'arrive'}}" class="screen col">
       <image class="pin" src="/common/pin.png"></image>
       <text class="arrive-title">到了</text>
-      <text class="arrive-dest">{{dest}}</text>
+      <text class="arrive-dest">{{arrivedAt}}</text>
       <div class="stats">
         <div if="{{tripMinutes}}" class="stat">
           <text class="stat-value">{{tripMinutes}}</text>
@@ -150,6 +186,7 @@ const ARROWS = {
 }
 
 const BIG_ARROWS = {
+  STRAIGHT: '/common/arrows_big/straight.png',
   TURN_LEFT: '/common/arrows_big/left.png',
   TURN_RIGHT: '/common/arrows_big/right.png',
   SLIGHT_LEFT: '/common/arrows_big/slight_left.png',
@@ -163,8 +200,14 @@ const TURN_LEAD_SECONDS = 2
 const ARRIVED_METERS = 20
 const LEFT_ARRIVAL_METERS = 60
 
-const SIDE = 308
-const ARC = 158.65
+// Swiping up goes down this list.
+const PAGES = ['overview', 'map', 'turn', 'list']
+const MAP_PAGE = 1
+// Any message to the phone holding this ends the trip; see MiBandBLEManager.swift.
+const END_COMMAND = 'bandnav-end'
+
+let link = null
+let endTimer = null
 
 const LAND_ARROWS = {
   STRAIGHT: '/common/arrows_land/straight.png',
@@ -256,15 +299,16 @@ export default {
     street: '',
     view: 'idle',
     isLandscape: false,
-    layout: 'turn',
-    mapArrowSrc: ARROWS.STRAIGHT,
-    panelClass: 'panel',
+    page: MAP_PAGE,
+    isNear: false,
+    dots: [],
     eta: '',
     speedClass: 'speed',
     limitSrc: '',
     hazardSrc: '',
     hazardText: '',
     dest: '',
+    arrivedAt: '',
     tripMinutes: '',
     tripKm: '',
     arrowBigSrc: BIG_ARROWS.TURN_LEFT,
@@ -273,17 +317,20 @@ export default {
     distGlyphs: [],
     turnGlyphs: [],
     freeGlyphs: [],
-    rimTr: '/common/rim/tr_0.png',
-    rimBr: '/common/rim/br_0.png',
-    rimBl: '/common/rim/bl_0.png',
-    rimTl: '/common/rim/tl_0.png',
-    sideR: 0,
-    sideL: 0,
-    sideLTop: 106 + SIDE,
-    legKey: '',
-    legStart: 0,
+    leftGlyphs: [],
+    leftKm: '',
+    etaTime: '',
+    ovSrc: '',
+    next: [],
+    rows: [],
+    chipLabel: '',
+    chipSrc: '',
+    chipText: '',
+    endLabel: '結束',
+    maneuver: '',
     arrived: false,
     mapSrc: '',
+    rxKind: '',
     rxId: -1,
     rxTotal: 0,
     rxGot: 0,
@@ -300,6 +347,7 @@ export default {
     this.purgeMapFiles()
 
     const conn = interconnect.instance()
+    link = conn
     conn.onmessage = (event) => {
       let msg = null
       try {
@@ -312,10 +360,17 @@ export default {
 
       if (msg.type === 'idle') {
         this.view = 'idle'
-        this.legKey = ''
         this.arrived = false
+        this.isNear = false
+        this.page = MAP_PAGE
+        this.next = []
+        this.endLabel = '結束'
         const old = this.mapSrc
         this.mapSrc = ''
+        if (this.ovSrc) {
+          try { file.delete({ uri: this.ovSrc }) } catch (e) {}
+          this.ovSrc = ''
+        }
         this.status = '待命'
         if (old) {
           try { file.delete({ uri: old }) } catch (e) {}
@@ -345,12 +400,10 @@ export default {
           this.arrowSrc = ARROWS[msg.maneuver]
           this.landArrowSrc = LAND_ARROWS[msg.maneuver]
         }
-        if (msg.layout && msg.layout !== this.layout) {
-          // The two layouts use maps of different sizes.
-          this.layout = msg.layout
-          this.mapSrc = ''
-        }
-        this.eta = msg.eta ? msg.eta + ' 到' : ''
+        this.eta = msg.eta ? msg.eta + ' 抵達' : ''
+        this.etaTime = msg.eta || ''
+        this.leftGlyphs = toGlyphs(msg.left || '', 'n')
+        this.leftKm = msg.leftKm ? msg.leftKm + ' 公里' : ''
         const limit = Number(msg.limit) || 0
         this.limitSrc = (limit >= 10 && limit <= 120 && limit % 10 === 0) ? `/common/signs/limit_${limit}.png` : ''
         this.speedClass = (limit && Number(this.speed) > limit) ? 'speed-over' : 'speed'
@@ -360,17 +413,19 @@ export default {
         if (!this.status.startsWith('FE:') && !this.status.startsWith('CE:')) {
           this.status = 'Live'
         }
-        if (msg.vibrate === 'long') {
-          vibrator.vibrate({ mode: 'long' })
-        } else if (msg.vibrate) {
-          vibrator.vibrate({ mode: 'short' })
-        }
+        this.buzz(msg.vibrate, msg.maneuver)
+      } else if (msg.type === 'plan') {
+        // The turns after the current one, and where the trip ends.
+        this.next = msg.next || []
+        this.dest = msg.dest ? '抵達' + msg.dest : ''
+        this.fillPlan()
       } else if (msg.type === 'jb') {
-        if (this.targetUri && this.targetUri !== this.mapSrc) {
+        if (this.targetUri && this.targetUri !== this.mapSrc && this.targetUri !== this.ovSrc) {
           const incomplete = this.targetUri
           try { file.delete({ uri: incomplete }) } catch (e) {}
         }
         this.rxId = msg.id
+        this.rxKind = msg.kind || 'map'
         this.rxTotal = msg.n || 0
         this.rxGot = 0
         this.rxQueue = []
@@ -415,7 +470,7 @@ export default {
     }
     if (this.arrived) {
       if (this.view !== 'arrive') {
-        this.dest = msg.dest || this.street
+        this.arrivedAt = msg.dest || this.street
         this.tripMinutes = msg.minutes ? String(msg.minutes) : ''
         this.tripKm = msg.km ? String(msg.km) : ''
         this.view = 'arrive'
@@ -424,45 +479,89 @@ export default {
     }
 
     const lead = Number(this.speed) / 3.6 * TURN_LEAD_SECONDS
-    const near = !!BIG_ARROWS[msg.maneuver] && meters - lead <= TURN_METERS
-    if (this.layout === 'map') {
-      this.distGlyphs = toGlyphs(msg.distance, 'n')
-      this.mapArrowSrc = near ? BIG_ARROWS[msg.maneuver] : this.arrowSrc
-      this.panelClass = near ? 'panel-near' : 'panel'
-      this.view = 'map'
-      return
-    }
-    if (near) {
-      this.arrowBigSrc = BIG_ARROWS[msg.maneuver]
-      this.turnGlyphs = toGlyphs(msg.distance, 't')
-      this.view = 'turn'
-      return
-    }
-
     this.distGlyphs = toGlyphs(msg.distance, 'n')
-    this.updateRim(msg.maneuver + '|' + this.street, meters)
-    this.view = 'nav'
+    this.turnGlyphs = toGlyphs(msg.distance, 't')
+    this.arrowBigSrc = BIG_ARROWS[msg.maneuver] || BIG_ARROWS.STRAIGHT
+    this.maneuver = msg.maneuver
+    this.fillPlan()
+
+    const turns = msg.maneuver !== 'STRAIGHT' && msg.maneuver !== 'ARRIVE'
+    this.isNear = turns && meters - lead <= TURN_METERS
+    this.showPage()
   },
-  // Fills clockwise from the top as the next turn gets closer.
-  updateRim(key, meters) {
-    if (key !== this.legKey || meters > this.legStart) {
-      this.legKey = key
-      this.legStart = meters
+  showPage() {
+    // The list stays put, so the End button cannot vanish under a finger.
+    this.view = (this.isNear && PAGES[this.page] !== 'list') ? 'near' : PAGES[this.page]
+    this.dots = PAGES.map((name, i) => (i === this.page ? 'dot-on' : 'dot'))
+  },
+  goTo(page) {
+    this.page = Math.max(0, Math.min(PAGES.length - 1, page))
+    this.endLabel = '結束'
+    this.showPage()
+  },
+  onSwipe(e) {
+    if (e.direction === 'up') this.goTo(this.page + 1)
+    else if (e.direction === 'down') this.goTo(this.page - 1)
+  },
+  showMap() {
+    this.goTo(MAP_PAGE)
+  },
+  showTurn() {
+    this.goTo(MAP_PAGE + 1)
+  },
+  fillPlan() {
+    const first = { box: 'row-now', src: this.arrowBigSrc, d: this.distance, s: this.street }
+    if (this.maneuver === 'ARRIVE') first.src = ARROWS.ARRIVE
+    const later = this.next.slice(0, 2).map((step) => ({
+      box: 'row', src: ARROWS[step.m] || ARROWS.STRAIGHT, d: step.d, s: step.s
+    }))
+    this.rows = [first].concat(later)
+
+    // A camera matters more than the turn after this one.
+    if (this.hazardSrc && this.hazardSrc.indexOf('cam') > 0) {
+      this.chipLabel = ''
+      this.chipSrc = this.hazardSrc
+      this.chipText = this.hazardText
+    } else if (this.next.length) {
+      this.chipLabel = '接著'
+      this.chipSrc = ARROWS[this.next[0].m] || ARROWS.STRAIGHT
+      this.chipText = this.next[0].d
+    } else {
+      this.chipText = ''
     }
-    const done = this.legStart > 0 ? 1 - meters / this.legStart : 0
-    let left = done * (ARC * 4 + SIDE * 2)
-    const take = (length) => {
-      const part = Math.max(0, Math.min(length, left))
-      left -= length
-      return part
+  },
+  // Two taps, because a sleeve can manage one.
+  onEnd() {
+    clearTimeout(endTimer)
+    if (this.endLabel !== '再按一次') {
+      this.endLabel = '再按一次'
+      endTimer = setTimeout(() => { this.endLabel = '結束' }, 3000)
+      return
     }
-    this.rimTr = `/common/rim/tr_${Math.round(take(ARC) / ARC * 4)}.png`
-    this.sideR = Math.round(take(SIDE))
-    this.rimBr = `/common/rim/br_${Math.round(take(ARC) / ARC * 4)}.png`
-    this.rimBl = `/common/rim/bl_${Math.round(take(ARC) / ARC * 4)}.png`
-    this.sideL = Math.round(take(SIDE))
-    this.sideLTop = 106 + SIDE - this.sideL
-    this.rimTl = `/common/rim/tl_${Math.round(take(ARC) / ARC * 4)}.png`
+    this.endLabel = '結束中'
+    const failed = () => { this.endLabel = '請用手機' }
+    try {
+      link.send({ data: { cmd: END_COMMAND }, fail: failed })
+    } catch (e) {
+      failed()
+    }
+    endTimer = setTimeout(failed, 5000)
+  },
+  // First cue tells the side by feel: right is short-long, left is long-short.
+  buzz(mode, maneuver) {
+    if (!mode) return
+    const play = (m) => vibrator.vibrate({ mode: m })
+    if (mode === 'long') {
+      play('long')
+    } else if (/RIGHT/.test(maneuver)) {
+      play('short')
+      setTimeout(() => play('long'), 300)
+    } else if (/LEFT|U_TURN/.test(maneuver)) {
+      play('long')
+      setTimeout(() => play('short'), 1200)
+    } else {
+      play('short')
+    }
   },
   flushWriteQueue() {
     if (this.rxWriting || !this.rxQueue.length) return
@@ -485,8 +584,10 @@ export default {
           if (item.id === this.rxId) {
             this.rxGot++
             if (this.rxGot >= this.rxTotal) {
-              const prevUri = this.mapSrc
-              this.mapSrc = uri
+              const isOverview = this.rxKind === 'ov'
+              const prevUri = isOverview ? this.ovSrc : this.mapSrc
+              if (isOverview) this.ovSrc = uri
+              else this.mapSrc = uri
               this.status = 'Live'
               if (prevUri && prevUri !== uri) {
                 setTimeout(() => {
@@ -570,7 +671,7 @@ export default {
   flex-direction: column;
   align-items: center;
 }
-.turn-bg {
+.near-bg {
   background-color: #1d4841;
 }
 .logo {
@@ -631,65 +732,352 @@ export default {
   lines: 1;
   text-overflow: ellipsis;
 }
+.card-top {
+  margin-left: 8px;
+  margin-top: 8px;
+  width: 196px;
+  height: 184px;
+}
+.card-bottom {
+  margin-left: 8px;
+  margin-top: 404px;
+  width: 196px;
+  height: 108px;
+}
 .map-wrap {
   margin-left: 0px;
-  margin-top: 252px;
+  margin-top: 168px;
   width: 212px;
-  height: 190px;
+  height: 260px;
 }
 .map {
   width: 212px;
-  height: 190px;
+  height: 260px;
 }
-.rim-tr {
-  margin-left: 106px;
-  margin-top: 0px;
-  width: 106px;
-  height: 106px;
-}
-.rim-br {
-  margin-left: 106px;
-  margin-top: 414px;
-  width: 106px;
-  height: 106px;
-}
-.rim-bl {
+.ov-wrap {
   margin-left: 0px;
-  margin-top: 414px;
-  width: 106px;
-  height: 106px;
+  margin-top: 144px;
+  width: 212px;
+  height: 280px;
 }
-.rim-tl {
+.ov {
+  width: 212px;
+  height: 280px;
+}
+.map-arrow {
+  margin-left: 75px;
+  margin-top: 18px;
+  width: 62px;
+  height: 62px;
+}
+.map-dist {
   margin-left: 0px;
-  margin-top: 0px;
-  width: 106px;
-  height: 106px;
+  margin-top: 88px;
+  width: 212px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 52px;
 }
-.side-r {
-  margin-left: 204px;
-  margin-top: 106px;
-  width: 6px;
-  height: 308px;
-  background-color: #23262b;
+.map-street {
+  margin-left: 18px;
+  margin-top: 144px;
+  width: 176px;
+  height: 36px;
+  color: #e4e7e8;
+  font-size: 25px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-weight: bold;
 }
-.side-l {
-  margin-left: 2px;
-  margin-top: 106px;
-  width: 6px;
-  height: 308px;
-  background-color: #23262b;
+.map-hazard {
+  margin-left: 0px;
+  margin-top: 198px;
+  width: 212px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
 }
-.side-r-on {
-  margin-left: 204px;
-  margin-top: 106px;
-  width: 6px;
-  background-color: #7db5a8;
+.map-speed {
+  margin-left: 0px;
+  margin-top: 412px;
+  width: 212px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
 }
-.side-l-on {
-  margin-left: 2px;
-  margin-top: 414px;
+.map-eta {
+  margin-left: 46px;
+  margin-top: 460px;
+  width: 120px;
+  height: 30px;
+  color: #b3b9c1;
+  font-size: 21px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.pill {
+  height: 36px;
+  padding-left: 10px;
+  padding-right: 12px;
+  border-radius: 18px;
+  background-color: #17191c;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.pill-icon {
+  width: 28px;
+  height: 28px;
+  margin-right: 6px;
+}
+.pill-text {
+  color: #e4e7e8;
+  font-size: 24px;
+  font-weight: bold;
+}
+.pill-big {
+  height: 54px;
+  padding-left: 16px;
+  padding-right: 18px;
+  border-radius: 27px;
+  background-color: #262b2f;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.pill-label {
+  color: #e4e7e8;
+  font-size: 21px;
+  font-weight: bold;
+  margin-right: 8px;
+}
+.pill-icon-big {
+  width: 34px;
+  height: 34px;
+  margin-right: 8px;
+}
+.turn-eta {
+  margin-left: 46px;
+  margin-top: 24px;
+  width: 120px;
+  height: 30px;
+  color: #b3b9c1;
+  font-size: 21px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.turn-arrow {
+  margin-left: 31px;
+  margin-top: 56px;
+  width: 150px;
+  height: 150px;
+}
+.turn-dist {
+  margin-left: 0px;
+  margin-top: 216px;
+  width: 212px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 84px;
+}
+.turn-street {
+  margin-left: 16px;
+  margin-top: 308px;
+  width: 180px;
+  height: 40px;
+  color: #e4e7e8;
+  font-size: 28px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-weight: bold;
+}
+.turn-chip {
+  margin-left: 0px;
+  margin-top: 364px;
+  width: 212px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 54px;
+}
+.turn-speed {
+  margin-left: 0px;
+  margin-top: 430px;
+  width: 212px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+}
+.ov-minutes {
+  margin-left: 0px;
+  margin-top: 50px;
+  width: 212px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 52px;
+}
+.ov-unit {
+  color: #b3b9c1;
+  font-size: 24px;
+  font-weight: bold;
+  margin-left: 6px;
+  margin-top: 14px;
+}
+.ov-km {
+  margin-left: 26px;
+  margin-top: 112px;
+  width: 160px;
+  height: 36px;
+  color: #c6cbd2;
+  font-size: 26px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-weight: bold;
+}
+.ov-eta {
+  margin-left: 26px;
+  margin-top: 412px;
+  width: 160px;
+  height: 48px;
+  color: #e4e7e8;
+  font-size: 38px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-weight: bold;
+}
+.ov-dest {
+  margin-left: 40px;
+  margin-top: 460px;
+  width: 132px;
+  height: 28px;
+  color: #b3b9c1;
+  font-size: 20px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.list-title {
+  margin-left: 46px;
+  margin-top: 28px;
+  width: 120px;
+  height: 34px;
+  color: #e4e7e8;
+  font-size: 24px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-weight: bold;
+}
+.rows {
+  margin-left: 0px;
+  margin-top: 72px;
+  width: 212px;
+  flex-direction: column;
+  align-items: center;
+}
+.row {
+  width: 186px;
+  height: 88px;
+  margin-bottom: 6px;
+  padding-left: 10px;
+  border-radius: 28px;
+  background-color: #262b2f;
+  flex-direction: row;
+  align-items: center;
+}
+.row-now {
+  width: 186px;
+  height: 88px;
+  margin-bottom: 6px;
+  padding-left: 10px;
+  border-radius: 28px;
+  background-color: #1d4841;
+  flex-direction: row;
+  align-items: center;
+}
+.row-arrow {
+  width: 42px;
+  height: 42px;
+  margin-right: 8px;
+}
+.row-words {
+  width: 122px;
+  flex-direction: column;
+}
+.row-dist {
+  color: #e4e7e8;
+  font-size: 29px;
+  font-weight: bold;
+}
+.row-street {
+  width: 122px;
+  color: #e4e7e8;
+  font-size: 19px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.end-wrap {
+  margin-left: 0px;
+  margin-top: 364px;
+  width: 212px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+}
+.end {
+  width: 144px;
+  height: 64px;
+  border-radius: 32px;
+  background-color: #5a2a27;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.end-text {
+  color: #f3dad8;
+  font-size: 26px;
+  font-weight: bold;
+}
+.dots {
+  margin-left: 200px;
+  margin-top: 236px;
   width: 6px;
-  background-color: #7db5a8;
+  height: 48px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background-color: #7a818a;
+}
+.dot-on {
+  width: 6px;
+  height: 16px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background-color: #e4e7e8;
+}
+.limit {
+  width: 44px;
+  height: 44px;
+  margin-right: 8px;
 }
 .clock {
   margin-left: 56px;
@@ -701,76 +1089,6 @@ export default {
   text-align: center;
   lines: 1;
   text-overflow: ellipsis;
-}
-.arrow {
-  margin-left: 60px;
-  margin-top: 50px;
-  width: 92px;
-  height: 92px;
-}
-.dist {
-  margin-left: 0px;
-  margin-top: 148px;
-  width: 212px;
-  height: 64px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-.street {
-  margin-left: 16px;
-  margin-top: 216px;
-  width: 180px;
-  height: 38px;
-  color: #e4e7e8;
-  font-size: 27px;
-  text-align: center;
-  lines: 1;
-  text-overflow: ellipsis;
-  font-weight: bold;
-}
-.hazard-wrap {
-  margin-left: 0px;
-  margin-top: 260px;
-  width: 212px;
-  height: 36px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-.hazard {
-  height: 36px;
-  padding-left: 10px;
-  padding-right: 12px;
-  border-radius: 18px;
-  background-color: #17191c;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-.hazard-icon {
-  width: 28px;
-  height: 28px;
-  margin-right: 6px;
-}
-.hazard-text {
-  color: #e4e7e8;
-  font-size: 24px;
-  font-weight: bold;
-}
-.speed-row {
-  margin-left: 0px;
-  margin-top: 426px;
-  width: 212px;
-  height: 48px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-.limit {
-  width: 46px;
-  height: 46px;
-  margin-right: 8px;
 }
 .speed {
   color: #e4e7e8;
@@ -794,24 +1112,13 @@ export default {
   margin-left: 4px;
   margin-top: 8px;
 }
-.eta {
-  margin-left: 46px;
-  margin-top: 474px;
-  width: 120px;
-  height: 28px;
-  color: #a9afb8;
-  font-size: 20px;
-  text-align: center;
-  lines: 1;
-  text-overflow: ellipsis;
-}
 .arrow-big {
   margin-left: 24px;
   margin-top: 70px;
   width: 164px;
   height: 164px;
 }
-.turn-dist {
+.near-dist {
   margin-left: 0px;
   margin-top: 266px;
   width: 212px;
@@ -820,7 +1127,7 @@ export default {
   align-items: center;
   justify-content: center;
 }
-.turn-street {
+.near-street {
   margin-left: 16px;
   margin-top: 376px;
   width: 180px;
@@ -832,7 +1139,7 @@ export default {
   text-overflow: ellipsis;
   font-weight: bold;
 }
-.turn-speed-row {
+.near-speed {
   margin-left: 0px;
   margin-top: 424px;
   width: 212px;
@@ -912,77 +1219,6 @@ export default {
   lines: 1;
   text-overflow: ellipsis;
   font-weight: bold;
-}
-.big-map-wrap {
-  width: 212px;
-  height: 350px;
-}
-.big-map {
-  width: 212px;
-  height: 350px;
-}
-.panel {
-  margin-left: 0px;
-  margin-top: 334px;
-  width: 212px;
-  height: 186px;
-  background-color: #000000;
-}
-.panel-near {
-  margin-left: 0px;
-  margin-top: 334px;
-  width: 212px;
-  height: 186px;
-  background-color: #1d4841;
-}
-.map-hazard-wrap {
-  margin-left: 0px;
-  margin-top: 22px;
-  width: 212px;
-  height: 36px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-.map-turn {
-  margin-left: 0px;
-  margin-top: 340px;
-  width: 212px;
-  height: 64px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-.map-arrow {
-  width: 54px;
-  height: 54px;
-  margin-right: 6px;
-}
-.map-street {
-  margin-left: 16px;
-  margin-top: 405px;
-  width: 180px;
-  height: 36px;
-  color: #e4e7e8;
-  font-size: 26px;
-  font-weight: bold;
-  text-align: center;
-  lines: 1;
-  text-overflow: ellipsis;
-}
-.map-speed-row {
-  margin-left: 0px;
-  margin-top: 443px;
-  width: 212px;
-  height: 46px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-.map-limit {
-  width: 40px;
-  height: 40px;
-  margin-right: 8px;
 }
 .landscape-wrap {
   width: 212px;

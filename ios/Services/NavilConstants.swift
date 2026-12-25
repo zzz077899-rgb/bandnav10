@@ -4,6 +4,8 @@ import Foundation
 enum NavilConstants {
     /// Must match `package` in band-app/src/manifest.json.
     static let bandPackage = "com.bandnav.band"
+    /// Same as END_COMMAND in band-app/src/pages/index/index.ux.
+    static let bandEndCommand = "bandnav-end"
     static let rpkResourceName = "navil"
     /// Must match the id the watchface was packed with (watchface/navil-json.face).
     static let watchfaceId = "920260001"
@@ -21,6 +23,12 @@ enum NavilConstants {
     static let mapRefreshMeters = 25.0
     static let mapRefreshHeadingDegrees = 15.0
     static let mapRefreshInterval: TimeInterval = 12
+
+    static let planRefreshInterval: TimeInterval = 15
+    static let overviewRefreshInterval: TimeInterval = 60
+    static let overviewRefreshMeters = 200.0
+    /// The overview takes seconds to send, so not when a turn is this close.
+    static let overviewQuietMeters = 200.0
 
     static let streamIntervalNanoseconds: UInt64 = 1_500_000_000
 }

@@ -1,23 +1,12 @@
 import CoreLocation
 import Foundation
 
-/// The two portrait screens the user can pick between.
-enum BandLayout: String {
-    /// Big arrow, progress rim, small map.
-    case turn
-    /// Mini map with the rider as a red dot.
-    case map
-
-    static let key = "band_layout"
-    static var current: BandLayout {
-        UserDefaults.standard.string(forKey: key).flatMap(BandLayout.init) ?? .turn
-    }
-}
-
 /// The extra things the band shows while riding. The phone's own picture of the band uses it too.
 @MainActor
 struct BandHud {
     let eta: String?
+    let minutesLeft: Int?
+    let kilometresLeft: String?
     let limitKmh: Int?
     let hazard: RoadSigns.Hazard?
     let hazardIn: String?
@@ -33,8 +22,12 @@ struct BandHud {
         if let rider, let left = route?.remaining(from: rider), left.seconds > 0 {
             eta = Date().addingTimeInterval(left.seconds)
                 .formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+            minutesLeft = max(1, Int((left.seconds / 60).rounded()))
+            kilometresLeft = String(format: "%.1f", left.metres / 1000)
         } else {
             eta = nil
+            minutesLeft = nil
+            kilometresLeft = nil
         }
         limitKmh = rider.flatMap { engine.roadSigns?.limit(at: $0, heading: engine.headingDegrees) }
         let ahead = rider.flatMap { route?.place(of: $0) }.flatMap { engine.roadSigns?.next(from: $0.along) }
@@ -58,8 +51,10 @@ struct BandHud {
     private let isAlmostThere: Bool
 
     var message: [String: Any] {
-        var fields: [String: Any] = ["layout": BandLayout.current.rawValue]
+        var fields: [String: Any] = [:]
         fields["eta"] = eta
+        fields["left"] = minutesLeft
+        fields["leftKm"] = kilometresLeft
         fields["limit"] = limitKmh
         fields["hazard"] = hazard?.rawValue
         fields["hazardIn"] = hazardIn

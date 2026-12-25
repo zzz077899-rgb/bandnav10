@@ -411,6 +411,19 @@ final class NavigationEngine: NSObject, ObservableObject {
         return step.distanceMeters < 30
     }
 
+    /// Changes whenever the turns ahead do.
+    var planKey: String {
+        "\(activeRoute.map { ObjectIdentifier($0).hashValue } ?? 0)|\(stepIndex)"
+    }
+
+    /// The turns after the current one, each with the distance ridden to reach it from the turn before.
+    func turnsAfterCurrent(_ count: Int) -> [NavStepInfo] {
+        guard let steps = activeRoute?.steps else { return [] }
+        return steps.indices.dropFirst(stepIndex + 1).prefix(count).map {
+            NavStepInfo(maneuver: steps[$0].maneuver, distanceMeters: steps[$0 - 1].distance, streetName: steps[$0].streetName)
+        }
+    }
+
     private static func firstStepIndex(of route: NavRoute) -> Int {
         route.steps.count > 1 ? 1 : 0
     }

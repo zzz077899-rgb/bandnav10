@@ -6,15 +6,20 @@
 import io
 import json
 import math
+import shutil
 from pathlib import Path
 
 import cairosvg
 from PIL import Image, ImageDraw, ImageFont
 
-ACCENT, LIGHT, GREY, TRACK = '#7DB5A8', '#E4E7E8', '#A9AFB8', '#23262B'
+ACCENT, LIGHT, GREY, CARD = '#7DB5A8', '#E4E7E8', '#B3B9C1', '#262B2F'
 AMBER, RED = '#D9A35B', '#C4554D'
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / 'src' / 'common'
+
+
+for folder in ('digits', 'arrows', 'arrows_big', 'arrows_land', 'signs', 'cards'):
+    shutil.rmtree(OUT / folder, ignore_errors=True)
 
 
 def save(im, path):
@@ -81,27 +86,16 @@ def digits(prefix, size, height, base, color, units=()):
     glyphs[prefix] = {'h': height, 'w': table}
 
 
-digits('n', 84, 64, 61, LIGHT, (('m', 'km'), GREY))
-digits('t', 128, 96, 93, LIGHT, (('m',), LIGHT))
+digits('n', 66, 52, 49, LIGHT, (('m', 'km'), GREY))
+digits('t', 104, 84, 79, LIGHT, (('m', 'km'), '#C6CBD2'))
 digits('h', 156, 116, 112, LIGHT)
 digits('a', 156, 116, 112, ACCENT)
 (OUT / 'glyphs.js').write_text('// Written by scripts/make_assets.py\nexport default ' + json.dumps(glyphs) + '\n')
 
-# --- progress rim: four corner arcs in quarter steps; the straight sides are plain boxes --------
-C, R = 106, 101
-CORNERS = {'tr': (-90, 106, 0), 'br': (0, 106, 414), 'bl': (90, 0, 414), 'tl': (180, 0, 0)}
-for name, (start, x, y) in CORNERS.items():
-    cy = 106 if y == 0 else 414
-
-    def arc(deg):
-        a, b = math.radians(start), math.radians(start + deg)
-        return (f'M{C + R * math.cos(a):.2f} {cy + R * math.sin(a):.2f} '
-                f'A{R} {R} 0 0 1 {C + R * math.cos(b):.2f} {cy + R * math.sin(b):.2f}')
-    for step in range(5):
-        body = f'<path fill="none" stroke="{TRACK}" stroke-width="6" d="{arc(90)}"/>'
-        if step:
-            body += f'<path fill="none" stroke="{ACCENT}" stroke-width="6" d="{arc(90 * step / 4)}"/>'
-        save(svg(body, 106, 106, f'{x} {y} 106 106'), f'rim/{name}_{step}.png')
+# --- cards that follow the round ends of the screen ---------------------------------------------
+save(svg(f'<path fill="{CARD}" d="M0 98 A98 98 0 0 1 196 98 V152 A32 32 0 0 1 164 184 H32 A32 32 0 0 1 0 152 Z"/>', 196, 184), 'cards/top.png')
+save(svg('<defs><clipPath id="c"><rect y="-88" width="196" height="196" rx="98"/></clipPath></defs>'
+         f'<rect width="196" height="196" rx="32" fill="{CARD}" clip-path="url(#c)"/>', 196, 108), 'cards/bottom.png')
 
 # --- road signs ------------------------------------------------------------------------------
 sign_font = {n: ImageFont.truetype(str(HERE / 'BarlowCondensed-SemiBold.ttf'), s * 4) for n, s in ((2, 29), (3, 24))}

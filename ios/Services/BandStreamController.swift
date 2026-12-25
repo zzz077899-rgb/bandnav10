@@ -21,10 +21,16 @@ final class BandStreamController {
     private var lastMapHeading: CLLocationDirection = 0
     private var lastMapManeuver: String = ""
     private var lastMapRouteId: ObjectIdentifier?
+    private var lastPlanKey = ""
+    private var lastPlanDate: Date = .distantPast
+    private var lastOverviewRouteId: ObjectIdentifier?
+    private var lastOverviewLocation: CLLocation?
+    private var lastOverviewDate: Date = .distantPast
 
     init(navEngine: NavigationEngine, bleManager: MiBandBLEManager) {
         self.navEngine = navEngine
         self.bleManager = bleManager
+        bleManager.onEndPressed = { [weak navEngine] in navEngine?.stopNavigation() }
         // One connection attempt when a trip starts, and a real disconnect the moment it ends.
         tripObserver = navEngine.$isNavigating.removeDuplicates().dropFirst().sink { [weak bleManager] navigating in
             Task { @MainActor in
@@ -40,7 +46,7 @@ final class BandStreamController {
     /// What the next map has to fit; a change calls for a new one at once.
     private var mapLayout: MapFrameRenderer.Layout {
         if orientation == "landscape" { return .landscape }
-        return BandLayout.current == .map ? .map : .turn
+        return .portrait
     }
 
     func run() async {
@@ -99,6 +105,8 @@ final class BandStreamController {
         guard bleManager.isAuthenticated else {
             // The band may have closed the app meanwhile, so open it again once the user reconnects.
             wasStreaming = false
+            lastPlanKey = ""
+            lastOverviewRouteId = nil
             return
         }
         await launchBandAppIfNeeded()
@@ -117,8 +125,37 @@ final class BandStreamController {
             orientation: orientation,
             extras: BandHud(navEngine, step: step).message
         )
+        sendPlanIfNeeded()
         if mode != "long" {
             await sendDarkMapIfNeeded()
+            if !mapSent { await sendOverviewIfNeeded(step) }
+        }
+    }
+
+    private func sendPlanIfNeeded() {
+        let key = navEngine.planKey
+        guard key != lastPlanKey || Date().timeIntervalSince(lastPlanDate) >= NavilConstants.planRefreshInterval else { return }
+        lastPlanKey = key
+        lastPlanDate = Date()
+        bleManager.sendPlan(destination: navEngine.destinationName, next: navEngine.turnsAfterCurrent(2))
+    }
+
+    private func sendOverviewIfNeeded(_ step: NavStepInfo) async {
+        guard orientation == "portrait", let route = navEngine.activeRoute, let here = navEngine.userLocation,
+              bleManager.isAuthenticated, !bleManager.isInstallingRpk else { return }
+        let isNew = lastOverviewRouteId != ObjectIdentifier(route)
+        let moved = lastOverviewLocation.map { here.distance(from: $0) } ?? .infinity
+        guard isNew || (moved >= NavilConstants.overviewRefreshMeters
+            && Date().timeIntervalSince(lastOverviewDate) >= NavilConstants.overviewRefreshInterval) else { return }
+        guard step.distanceMeters > NavilConstants.overviewQuietMeters || navEngine.speedKmh == 0 else { return }
+
+        lastOverviewRouteId = ObjectIdentifier(route)
+        lastOverviewLocation = here
+        lastOverviewDate = Date()
+        if let jpeg = await MapFrameRenderer.renderOverview(route: route, rider: here.coordinate) {
+            bleManager.latestOverviewImage = UIImage(data: jpeg)
+            await bleManager.sendNavFrame(jpegData: jpeg, kind: "ov")
+            mapSent = true
         }
     }
 
@@ -143,6 +180,10 @@ final class BandStreamController {
         lastMapHeading = 0
         lastMapManeuver = ""
         lastMapRouteId = nil
+        lastPlanKey = ""
+        lastOverviewRouteId = nil
+        lastOverviewLocation = nil
+        lastOverviewDate = .distantPast
     }
 
     /// Short buzz once at 50 m, then a long buzz on every tick at 30 m until the turn is passed.

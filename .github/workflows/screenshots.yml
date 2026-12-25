@@ -36,7 +36,9 @@ jobs:
           shot 3-ride-dark 32 -shotBand YES -shotRide YES -app_dark_mode YES
           shot 4-band 10 -shotTab band -shotBand YES
           shot 5-band-ride 30 -shotTab band -shotBand YES -shotRide YES -app_dark_mode YES
-          shot 5b-band-map 30 -shotTab band -shotBand YES -shotRide YES -band_layout map -app_dark_mode YES
+          shot 5a-band-page0 30 -shotTab band -shotBand YES -shotRide YES -band_preview_page 0 -app_dark_mode YES
+          shot 5b-band-page2 30 -shotTab band -shotBand YES -shotRide YES -band_preview_page 2 -app_dark_mode YES
+          shot 5c-band-page3 30 -shotTab band -shotBand YES -shotRide YES -band_preview_page 3 -app_dark_mode YES
           shot 6-band-new 10 -shotTab band
           shot 7-settings 8 -shotTab settings
       - uses: actions/upload-artifact@v4
