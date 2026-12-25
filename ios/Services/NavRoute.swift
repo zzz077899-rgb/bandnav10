@@ -47,14 +47,7 @@ struct TurnArrow: Identifiable {
 }
 
 extension NavRoute {
-    /// Metres and seconds left, measured along the route from the point nearest the rider.
-    func remaining(from rider: CLLocationCoordinate2D) -> (metres: CLLocationDistance, seconds: TimeInterval)? {
-        guard let total = lengths.last, total > 0 else { return nil }
-        let here = MKMapPoint(rider)
-        guard let nearest = points.indices.min(by: { points[$0].distance(to: here) < points[$1].distance(to: here) }) else { return nil }
-        let left = total - lengths[nearest]
-        return (left, duration * left / total)
-    }
+    var length: CLLocationDistance { lengths.last ?? 0 }
 
     /// Where a coordinate lies: metres from the start, and metres off to the side.
     func place(of coordinate: CLLocationCoordinate2D) -> (along: CLLocationDistance, offset: CLLocationDistance)? {
@@ -159,14 +152,15 @@ enum ValhallaRouter {
     static func route(
         from origin: CLLocationCoordinate2D,
         to destination: CLLocationCoordinate2D,
-        destinationName: String
+        destinationName: String,
+        costing: String
     ) async throws -> NavRoute {
         let request: [String: Any] = [
             "locations": [
                 ["lat": origin.latitude, "lon": origin.longitude],
                 ["lat": destination.latitude, "lon": destination.longitude]
             ],
-            "costing": "motor_scooter",
+            "costing": costing,
             "directions_options": ["units": "kilometers"]
         ]
         var components = URLComponents(string: "https://valhalla1.openstreetmap.de/route")!
@@ -197,7 +191,8 @@ enum ValhallaRouter {
         case 10, 11: return .turnRight
         case 14, 15: return .turnLeft
         case 12, 13: return .uTurn
-        case 9, 18, 20, 23, 37: return .slightRight
+        // 26 enters a roundabout, which keeps right in Taiwan.
+        case 9, 18, 20, 23, 26, 37: return .slightRight
         case 16, 19, 21, 24, 38: return .slightLeft
         default: return .straight
         }

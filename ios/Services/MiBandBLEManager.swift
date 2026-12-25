@@ -396,6 +396,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         vibrate: Bool,
         vibrateMode: String? = nil,
         orientation: String = "portrait",
+        near: Bool = false,
         extras: [String: Any] = [:]
     ) {
         streamer.sendNavVector(
@@ -407,6 +408,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             vibrate: vibrate,
             vibrateMode: vibrateMode,
             orientation: orientation,
+            near: near,
             extras: extras
         )
     }
@@ -613,14 +615,14 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             }
             if cmd.firstVarint(1) == 20, let rpkMsg = cmd.firstBytes(22).map(MiWearProtocol.parsePb) {
                 if let rpkList = rpkMsg.firstBytes(1).map(MiWearProtocol.parsePb) {
-                    if let items = rpkList.bytes[1] {
-                        for raw in items {
-                            let item = MiWearProtocol.parsePb(raw)
-                            if let pkg = item.firstString(1), let fp = item.firstBytes(2) {
-                                appFingerprints[pkg] = fp
-                            }
-                        }
+                    // Replaces the old list: pairing the band again wipes its apps.
+                    var installed: [String: Data] = [:]
+                    for raw in rpkList.bytes[1] ?? [] {
+                        let item = MiWearProtocol.parsePb(raw)
+                        if let pkg = item.firstString(1), let fp = item.firstBytes(2) { installed[pkg] = fp }
                     }
+                    appFingerprints = installed
+                    objectWillChange.send()
                     appendLog("RpkList: \(appFingerprints.keys.sorted().joined(separator: ", "))")
                     installer.didReceiveRpkList()
                 }

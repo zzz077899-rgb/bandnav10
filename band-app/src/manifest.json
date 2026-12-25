@@ -1,8 +1,8 @@
 {
   "package": "com.bandnav.band",
   "name": "手環導航",
-  "versionName": "1.2.1",
-  "versionCode": 121,
+  "versionName": "1.4.0",
+  "versionCode": 140,
   "minPlatformVersion": 1000,
   "icon": "/common/icon.png",
   "deviceTypeList": [

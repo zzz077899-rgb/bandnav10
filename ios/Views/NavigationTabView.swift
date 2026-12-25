@@ -278,7 +278,7 @@ struct NavigationTabView: View {
     }
 
     private var tripFigures: some View {
-        let left = navEngine.userLocation.flatMap { navEngine.activeRoute?.remaining(from: $0.coordinate) }
+        let left = navEngine.remaining
         let arrival = left.flatMap { $0.seconds > 0 ? Date().addingTimeInterval($0.seconds) : nil }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {

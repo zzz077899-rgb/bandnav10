@@ -20,6 +20,7 @@ final class MiBandNavStreamer {
         vibrate: Bool,
         vibrateMode: String? = nil,
         orientation: String = "portrait",
+        near: Bool = false,
         extras: [String: Any] = [:]
     ) {
         guard link.isAuthenticated, !link.isInstallingRpk, !isSendingFrame else { return }
@@ -40,7 +41,8 @@ final class MiBandNavStreamer {
             "street": street,
             "maneuver": maneuver,
             "vibrate": vibValue,
-            "orientation": orientation
+            "orientation": orientation,
+            "near": near
         ]
         obj.merge(extras) { base, _ in base }
         guard let json = try? JSONSerialization.data(withJSONObject: obj) else { return }

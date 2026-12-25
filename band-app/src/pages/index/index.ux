@@ -198,9 +198,8 @@ const BIG_ARROWS = {
   U_TURN: '/common/arrows_big/uturn.png'
 }
 
-// Same cue as the first buzz in BandStreamController.swift: 50 m plus two seconds of travel.
-const TURN_METERS = 50
-const TURN_LEAD_SECONDS = 2
+// Only for a phone that does not say when a turn is near.
+const TURN_METERS = 60
 const ARRIVED_METERS = 20
 const LEFT_ARRIVAL_METERS = 60
 
@@ -224,6 +223,15 @@ const LAND_ARROWS = {
   SLIGHT_RIGHT: '/common/arrows_land/slight_right.png',
   U_TURN: '/common/arrows_land/uturn.png',
   ARRIVE: '/common/arrows_land/arrive.png'
+}
+
+const BUZZ = {
+  left: ['short', 'short'],
+  right: ['short', 'short', 'short'],
+  uturn: ['long', 'long'],
+  arrive: ['long'],
+  long: ['long'],
+  short: ['short']
 }
 
 const D_H = { '0': 26, '1': 26, '2': 26, '3': 26, '4': 26, '5': 26, '6': 26, '7': 26, '8': 26, '9': 26, colon: 16, dash: 16, dot: 14, k: 26, m: 39 }
@@ -424,7 +432,7 @@ export default {
         if (!this.status.startsWith('FE:') && !this.status.startsWith('CE:')) {
           this.status = 'Live'
         }
-        this.buzz(msg.vibrate, msg.maneuver)
+        if (msg.vibrate) this.buzz(msg.vibrate)
       } else if (msg.type === 'plan') {
         // The turns after the current one, and where the trip ends.
         this.next = msg.next || []
@@ -489,7 +497,6 @@ export default {
       return
     }
 
-    const lead = Number(this.speed) / 3.6 * TURN_LEAD_SECONDS
     this.distGlyphs = toGlyphs(msg.distance, 'n')
     this.turnGlyphs = toGlyphs(msg.distance, 't')
     this.arrowBigSrc = BIG_ARROWS[msg.maneuver] || BIG_ARROWS.STRAIGHT
@@ -497,7 +504,7 @@ export default {
     this.fillPlan()
 
     const turns = msg.maneuver !== 'STRAIGHT' && msg.maneuver !== 'ARRIVE'
-    this.isNear = turns && meters - lead <= TURN_METERS
+    this.isNear = turns && (msg.near !== undefined ? !!msg.near : meters <= TURN_METERS)
     this.showPage()
   },
   showPage() {
@@ -570,20 +577,13 @@ export default {
       this.showPage()
     }
   },
-  // First cue tells the side by feel: right is short-long, left is long-short.
-  buzz(mode, maneuver) {
-    if (!mode) return
-    const play = (m) => vibrator.vibrate({ mode: m })
-    if (mode === 'long') {
-      play('long')
-    } else if (/RIGHT/.test(maneuver)) {
-      play('short')
-      setTimeout(() => play('long'), 300)
-    } else if (/LEFT|U_TURN/.test(maneuver)) {
-      play('long')
-      setTimeout(() => play('short'), 1200)
-    } else {
-      play('short')
+  // Told apart without looking: left 2 short, right 3 short, U-turn 2 long, arrival 1 long.
+  buzz(kind) {
+    const pattern = BUZZ[kind] || BUZZ.short
+    for (let i = 0; i < pattern.length; i++) {
+      setTimeout(() => {
+        try { vibrator.vibrate({ mode: pattern[i] }) } catch (e) {}
+      }, i * (pattern[i] === 'long' ? 900 : 320))
     }
   },
   flushWriteQueue() {
