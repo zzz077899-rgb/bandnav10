@@ -3,490 +3,153 @@ import SwiftUI
 struct BandHomeTabView: View {
     @EnvironmentObject private var navEngine: NavigationEngine
     @EnvironmentObject private var bleManager: MiBandBLEManager
-    let onOpenTab: (NavilTab) -> Void
+    @AppStorage("hud_without_route") private var hudWithoutRoute = false
+    @AppStorage("band_orientation") private var bandOrientation = "portrait"
+    @State private var showFolderPicker = false
 
-    @AppStorage(NavilPalette.darkModeKey) private var appDarkMode: Bool = false
-    @AppStorage("hud_without_route") private var hudWithoutRoute: Bool = false
-    @AppStorage("band_orientation") private var bandOrientation: String = "portrait"
-    @State private var showHowToConnect: Bool = false
-
-    private var palette: NavilPalette { NavilPalette(isDark: appDarkMode) }
-    private var pageBg: Color { palette.pageBg }
-    private var surface: Color { palette.surface }
-    private var surfaceMuted: Color { palette.surfaceMuted }
-    private var border: Color { palette.border }
-    private var ink: Color { palette.ink }
-    private var onInk: Color { palette.onInk }
-    private var muted: Color { palette.muted }
-    private var teal: Color { palette.teal }
-    private var tealSoft: Color { palette.tealSoft }
-    private let bandBg = NavilPalette.bandBg
-    private let bandCard = NavilPalette.bandCard
-    private let bandMint = NavilPalette.bandMint
+    private let strap = Color(light: 0xCFD3CE, dark: 0x5A6166)
 
     var body: some View {
-        GeometryReader { geo in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    Image(systemName: "location.north.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(onInk)
-                        .frame(width: 28, height: 28)
-                        .background(ink, in: RoundedRectangle(cornerRadius: 8))
-
-                    Text("Navil")
-                        .font(.title3.bold())
-                        .foregroundStyle(ink)
-
-                    Spacer()
-
-                    Text(bleManager.isAuthenticated ? "已連線" : "未連線")
-                        .font(.caption2.bold())
-                        .foregroundStyle(bleManager.isAuthenticated ? teal : muted)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(surfaceMuted, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14)
-                                .stroke(border, lineWidth: 1)
-                        )
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                hero
+                VStack(spacing: 22) {
+                    mainAction
+                    options
                 }
-
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(bleManager.connectedDeviceName ?? bleManager.pairingInfo?.deviceName ?? "Xiaomi Smart Band 10")
-                            .font(.subheadline.bold())
-                            .foregroundStyle(ink)
-
-                        Text(deviceSubtitle)
-                            .font(.caption)
-                            .foregroundStyle(muted)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        if bleManager.isAuthenticated {
-                            bleManager.disconnect()
-                        } else if bleManager.pairingInfo != nil {
-                            bleManager.connectDirectly(userInitiated: true)
-                        } else {
-                            onOpenTab(.settings)
-                        }
-                    } label: {
-                        Text(bleManager.isAuthenticated ? "中斷連線" : "連線")
-                            .font(.caption.bold())
-                            .foregroundStyle(bleManager.isAuthenticated ? ink : .white)
-                            .padding(.horizontal, 18)
-                            .frame(height: 36)
-                            .background(bleManager.isAuthenticated ? surfaceMuted : teal, in: Capsule())
-                    }
-                }
-
-                VStack(spacing: 0) {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("沒有路線也顯示時速")
-                                .font(.caption.bold())
-                                .foregroundStyle(ink)
-                            Text("沒有導航時顯示時速與方向")
-                                .font(.caption2)
-                                .foregroundStyle(muted)
-                        }
-                        Spacer()
-                        Toggle("", isOn: $hudWithoutRoute)
-                            .labelsHidden()
-                            .tint(teal)
-                    }
-                    .padding(.vertical, 8)
-
-                    Divider()
-
-                    HStack(spacing: 8) {
-                        Text("手環方向")
-                            .font(.caption.bold())
-                            .foregroundStyle(ink)
-                        Spacer()
-                        orientPill(label: "直向", value: "portrait")
-                        orientPill(label: "橫向", value: "landscape")
-                    }
-                    .padding(.vertical, 8)
-
-                    Divider()
-
-                    Button {
-                        bleManager.launchBandApp()
-                    } label: {
-                        Text("在手環打開導航")
-                            .font(.caption.bold())
-                            .frame(maxWidth: .infinity)
-                    }
-                    .tint(teal)
-                    .disabled(!bleManager.isAuthenticated)
-                    .padding(.vertical, 12)
-                }
-                .padding(.horizontal, 14)
-                .background(surfaceMuted, in: RoundedRectangle(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(border, lineWidth: 1)
-                )
-
-                HStack(alignment: .top, spacing: 10) {
-                    bandPreview
-                        .frame(width: 132, height: 312)
-
-                    VStack(spacing: 8) {
-                        HStack(spacing: 8) {
-                            tileCard(
-                                icon: "bolt.horizontal.circle",
-                                iconTint: ink,
-                                iconBg: border,
-                                label: "狀態",
-                                value: bleManager.isAuthenticated ? "Active" : "-"
-                            )
-
-                            Button {
-                                onOpenTab(.navigation)
-                            } label: {
-                                tileCard(
-                                    icon: "map",
-                                    iconTint: teal,
-                                    iconBg: tealSoft,
-                                    label: "螢幕",
-                                    value: "212x520"
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        HStack(spacing: 8) {
-                            tileCard(
-                                icon: "battery.75percent",
-                                iconTint: teal,
-                                iconBg: tealSoft,
-                                label: "電量",
-                                value: bleManager.isAuthenticated ? bleManager.batteryPercent.map { "\($0)%" } ?? "-" : "-"
-                            )
-
-                            tileCard(
-                                icon: "info.circle",
-                                iconTint: ink,
-                                iconBg: border,
-                                label: "韌體",
-                                value: bleManager.isAuthenticated ? bleManager.firmwareVersion ?? "-" : "-"
-                            )
-                        }
-                    }
-                    .frame(height: 312)
-                }
-
-                HStack(spacing: 8) {
-                    Button {
-                        if bleManager.isAuthenticated {
-                            Task { await bleManager.installBundledRpk() }
-                        } else {
-                            onOpenTab(.settings)
-                        }
-                    } label: {
-                        actionButton(
-                            icon: "arrow.up.to.line",
-                            tint: teal,
-                            title: bleManager.isInstallingRpk ? "安裝中…" : "安裝／更新手環程式"
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(bleManager.isInstallingRpk)
-
-                    Button {
-                        showHowToConnect = true
-                    } label: {
-                        actionButton(
-                            icon: "questionmark.circle",
-                            tint: ink,
-                            title: "如何連線"
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("最近紀錄")
-                            .font(.caption.bold())
-                            .foregroundStyle(ink)
-
-                        if bleManager.logs.isEmpty {
-                            Text("還沒有紀錄")
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(muted)
-                        } else {
-                            ForEach(bleManager.logs.prefix(60), id: \.self) { line in
-                                Text(line)
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(muted)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(12)
-                    .background(surfaceMuted, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(border, lineWidth: 1)
-                    )
-                }
-                .padding(14)
-                .frame(minHeight: geo.size.height, alignment: .top)
+                .padding(20)
             }
         }
-        .background(pageBg)
-        .alert("How to use on iOS", isPresented: $showHowToConnect) {
-            Button("關閉", role: .cancel) {}
-        } message: {
-            Text(
-                "1. Paste your 32-hex authKey in Settings once.\n" +
-                    "2. Tap Connect here.\n" +
-                    "3. Search or paste a Google Maps link in Navigate (routed via MapKit).\n" +
-                    "4. Tap Install / Update RPK to install the bundled Navil RPK."
-            )
+        .background(Color.ground.ignoresSafeArea())
+        .ignoresSafeArea(edges: .top)
+        .sheet(isPresented: $showFolderPicker) {
+            FolderPickerView { result in
+                if case .success(let url) = result { bleManager.applyMiFitnessFolder(url: url) }
+            }
         }
     }
 
-    private var bandPreview: some View {
-        let isLandscape = bandOrientation == "landscape"
-        let speed = navEngine.speedKmh
-        let dist = navEngine.currentStep?.formattedDistance ?? "-- m"
-        let arrowIcon = navEngine.currentStep?.maneuver.systemImageName ?? "arrow.up"
-        let status = navEngine.isNavigating ? "Live" : (bleManager.isAuthenticated ? "已連線" : "Standby")
+    /// The band lies on the page as it does on a wrist, its strap running off the top edge.
+    private var hero: some View {
+        HStack(alignment: .bottom, spacing: 22) {
+            ZStack {
+                UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous)
+                    .fill(strap)
+                    .frame(width: 112, height: 540)
+                BandScreen(width: 150)
+                    .shadow(color: .black.opacity(0.35), radius: 16, y: 10)
+            }
+            .frame(width: 164, height: 500, alignment: .center)
 
-        // Same rule as the band: idle screen unless a route or free ride is streaming.
-        let isStandby = !navEngine.isNavigating && !(hudWithoutRoute && bleManager.isAuthenticated)
-
-        return ZStack {
-            RoundedRectangle(cornerRadius: 46)
-                .fill(bandBg)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 46)
-                        .stroke(Color(white: 0.16), lineWidth: 3)
-                )
-
-            if isStandby {
-                VStack(spacing: 8) {
-                    Image(systemName: "location.north.fill")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 52, height: 52)
-                        .background(bandCard, in: Circle())
-                    Text(currentClock)
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(.white)
-                    Text("Navil")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color(white: 0.9))
-                    Text("可以開始導航")
-                        .font(.system(size: 9))
-                        .foregroundStyle(Color(white: 0.65))
-                    Text(bleManager.isAuthenticated ? "已連線" : "Standby")
-                        .font(.system(size: 9))
-                        .foregroundStyle(bandMint)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(bandCard, in: Capsule())
-                }
-            } else if !isLandscape {
-                ZStack(alignment: .top) {
-                    if let mapImg = bleManager.latestDarkMapImage {
-                        Image(uiImage: mapImg)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 122, height: 205)
-                            .clipped()
+            VStack(alignment: .leading, spacing: 14) {
+                Text(bleManager.connectionStatus)
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(bleManager.connectedDeviceName ?? "小米手環 10")
+                    if bleManager.isAuthenticated, let battery = bleManager.batteryPercent {
+                        Label("電量 \(battery)%", systemImage: battery > 20 ? "battery.75percent" : "battery.25percent")
                     }
-
-                    VStack(spacing: 0) {
-                        Text(currentClock)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color(white: 0.9))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 4)
-                            .background(bandBg.opacity(0.84), in: Capsule())
-                            .padding(.top, 14)
-
-                        Spacer()
-
-                        Image(systemName: arrowIcon)
-                            .font(.system(size: 46, weight: .bold))
-                            .foregroundStyle(.white)
-
-                        Spacer()
-
-                        HStack(alignment: .lastTextBaseline, spacing: 5) {
-                            Text("\(speed)")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(.white)
-                            Text("km/h")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(Color(red: 0xCC / 255, green: 0xFB / 255, blue: 0xF1 / 255))
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(teal.opacity(0.94), in: Capsule())
-                        .padding(.bottom, 12)
-
-                        VStack(spacing: 8) {
-                            Text(dist)
-                                .font(.system(size: 24, weight: .bold))
-                                .foregroundStyle(.white)
-                            Text(status)
-                                .font(.system(size: 9))
-                                .foregroundStyle(bandMint)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 104)
-                        .background(bandCard, in: RoundedRectangle(cornerRadius: 24))
+                    if bleManager.isAuthenticated, let firmware = bleManager.firmwareVersion {
+                        Text("韌體 \(firmware)")
                     }
                 }
-                .padding(5)
-                .clipShape(RoundedRectangle(cornerRadius: 42))
+                .font(.subheadline)
+                .foregroundStyle(Color.quiet)
+            }
+            .padding(.bottom, 92)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 24)
+        .padding(.trailing, 16)
+    }
+
+    @ViewBuilder private var mainAction: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if bleManager.isInstallingRpk {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 54)
+            } else if bleManager.isAuthenticated, bleManager.isBandAppInstalled {
+                Button("在手環打開導航") { bleManager.launchBandApp() }.buttonStyle(MainButtonStyle())
+            } else if bleManager.isAuthenticated {
+                Button("安裝手環程式") { install() }.buttonStyle(MainButtonStyle())
+            } else if bleManager.pairingInfo == nil {
+                Button("選擇小米運動健康資料夾") { showFolderPicker = true }.buttonStyle(MainButtonStyle())
+                note("只要一次。選「我的 iPhone」裡的 Mi Fitness，用來讀取手環金鑰。金鑰只留在這支手機。")
             } else {
-                ZStack(alignment: .top) {
-                    if let mapImg = bleManager.latestDarkMapImage {
-                        Image(uiImage: mapImg)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 122, height: 132)
-                            .clipped()
-                    }
-
-                    VStack(spacing: 8) {
-                        Image(systemName: arrowIcon)
-                            .font(.system(size: 40, weight: .bold))
-                            .foregroundStyle(.white)
-                            .rotationEffect(.degrees(90))
-                            .frame(height: 112)
-
-                        VStack(spacing: 6) {
-                            Text(dist)
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(.white)
-                            Text("\(speed) km/h")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(bandMint)
-                            Text(currentClock)
-                                .font(.system(size: 10))
-                                .foregroundStyle(Color(white: 0.65))
-                        }
-                        .rotationEffect(.degrees(90))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(bandCard, in: RoundedRectangle(cornerRadius: 24))
-                    }
-                }
-                .padding(5)
-                .clipShape(RoundedRectangle(cornerRadius: 42))
+                Button("連線") { bleManager.connectDirectly(userInitiated: true) }.buttonStyle(MainButtonStyle())
+                note("連線前先完全關閉小米運動健康，避免兩個 App 搶手環。")
             }
+            if let status = bleManager.rpkStatus { note(status) }
         }
     }
 
-    private func orientPill(label: String, value: String) -> some View {
-        let active = bandOrientation == value
-        return Button {
-            bandOrientation = value
-            // A vector packet takes the band out of standby, so only send one while streaming.
-            if bleManager.isAuthenticated && (navEngine.isNavigating || hudWithoutRoute) {
-                bleManager.sendNavVector(
-                    speedKmh: navEngine.speedKmh,
-                    distance: navEngine.currentStep?.formattedDistance ?? "-- m",
-                    street: "",
-                    maneuver: navEngine.currentStep?.maneuver.velaKey ?? "STRAIGHT",
-                    vibrate: false,
-                    orientation: value
-                )
+    private var options: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("手環畫面方向")
+                Spacer()
+                Picker("手環畫面方向", selection: $bandOrientation) {
+                    Text("直向").tag("portrait")
+                    Text("橫向").tag("landscape")
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 140)
             }
-        } label: {
-            Text(label)
-                .font(.caption2.bold())
-                .foregroundStyle(active ? .white : ink)
-                .padding(.horizontal, 12)
-                .frame(height: 30)
-                .background(active ? teal : surface, in: Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(active ? Color.clear : border, lineWidth: 1)
-                )
+            .frame(minHeight: 60)
+            Divider().overlay(Color.hairline)
+            Toggle(isOn: $hudWithoutRoute) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("沒有導航也顯示時速")
+                    Text("會持續使用定位，比較耗電").font(.footnote).foregroundStyle(Color.quiet)
+                }
+            }
+            .tint(.signGreen)
+            .frame(minHeight: 68)
+            if bleManager.isAuthenticated {
+                Divider().overlay(Color.hairline)
+                Button { install() } label: {
+                    HStack {
+                        Text(bleManager.isBandAppInstalled ? "重新安裝手環程式" : "安裝手環程式")
+                        Spacer()
+                    }
+                    .frame(minHeight: 56)
+                    .contentShape(Rectangle())
+                }
+                .disabled(bleManager.isInstallingRpk)
+                Divider().overlay(Color.hairline)
+                Button(role: .destructive) { bleManager.disconnect() } label: {
+                    HStack { Text("中斷連線"); Spacer() }
+                        .foregroundStyle(Color.warning)
+                        .frame(minHeight: 56)
+                        .contentShape(Rectangle())
+                }
+            }
         }
         .buttonStyle(.plain)
+        .foregroundStyle(Color.ink)
+        .padding(.horizontal, 16)
+        .background(Color.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onChange(of: bandOrientation) { _, value in sendOrientation(value) }
     }
 
-    private var currentClock: String {
-        let df = DateFormatter()
-        df.dateFormat = "HH:mm"
-        return df.string(from: Date())
+    private func note(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(Color.quiet)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var deviceSubtitle: String {
-        if bleManager.isAuthenticated, let mac = bleManager.pairingInfo?.macAddress {
-            return "Connected · \(mac)"
-        }
-        if let mac = bleManager.pairingInfo?.macAddress {
-            return "Saved · \(mac)"
-        }
-        return bleManager.connectionStatus
-    }
+    private func install() { Task { await bleManager.installBundledRpk() } }
 
-    private func tileCard(
-        icon: String,
-        iconTint: Color,
-        iconBg: Color,
-        label: String,
-        value: String
-    ) -> some View {
-        VStack(alignment: .leading) {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(iconTint)
-                .frame(width: 34, height: 34)
-                .background(iconBg, in: Circle())
-
-            Spacer()
-
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(muted)
-
-            Text(value)
-                .font(.headline)
-                .foregroundStyle(ink)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(12)
-        .background(surfaceMuted, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(border, lineWidth: 1)
-        )
-    }
-
-    private func actionButton(icon: String, tint: Color, title: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(tint)
-
-            Text(title)
-                .font(.caption.bold())
-                .foregroundStyle(tint)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 46)
-        .background(surface, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(border, lineWidth: 1)
+    private func sendOrientation(_ value: String) {
+        // A vector packet takes the band out of standby, so only send one while streaming.
+        guard bleManager.isAuthenticated, navEngine.isNavigating || hudWithoutRoute else { return }
+        bleManager.sendNavVector(
+            speedKmh: navEngine.speedKmh,
+            distance: navEngine.currentStep?.formattedDistance ?? "-- m",
+            street: navEngine.currentStep?.streetName ?? "",
+            maneuver: navEngine.currentStep?.maneuver.velaKey ?? "STRAIGHT",
+            vibrate: false,
+            orientation: value
         )
     }
 }

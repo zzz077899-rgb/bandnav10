@@ -360,7 +360,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         }
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         launchBandApp()
-        rpkStatus = "RPK OK, Navil activated"
+        rpkStatus = "手環程式已安裝，可以使用了"
     }
 
     /// Drops the link and waits for `didDisconnectPeripheral` to bring up a new session.
@@ -597,6 +597,19 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             firmwareVersion = firmware
         }
     }
+
+    #if DEBUG
+    /// Simulator screenshots only: the simulator has no Bluetooth.
+    func pretendConnected() {
+        isAuthenticated = true
+        connectionStatus = "手環已連線"
+        connectedDeviceName = "小米手環 10 NFC"
+        batteryPercent = 82
+        appFingerprints[NavilConstants.bandPackage] = Data([1])
+    }
+    #endif
+
+    var isBandAppInstalled: Bool { appFingerprints[NavilConstants.bandPackage] != nil }
 
     func appendLog(_ message: String) {
         let df = DateFormatter()

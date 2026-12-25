@@ -1,146 +1,74 @@
 import SwiftUI
+import UIKit
 
 struct BandSetupTabView: View {
     @EnvironmentObject private var bleManager: MiBandBLEManager
-
-    @AppStorage(NavilPalette.darkModeKey) private var appDarkMode: Bool = false
-    @AppStorage("identify_as_android") private var identifyAsAndroid: Bool = false
-    @State private var showFolderPicker: Bool = false
+    @AppStorage(AppSettings.darkModeKey) private var appDarkMode = false
+    @AppStorage("identify_as_android") private var identifyAsAndroid = false
+    @State private var showFolderPicker = false
     @State private var keyError: String?
-    @State private var manualKeyInput: String = ""
+    @State private var manualKey = ""
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("外觀") {
-                    Toggle("深色模式", isOn: $appDarkMode)
+            Form {
+                Section {
+                    Button { showFolderPicker = true } label: {
+                        LabeledContent("小米運動健康資料夾") {
+                            Text(bleManager.pairingInfo?.encryptKeyPreview ?? "選擇")
+                        }
+                    }
+                    .foregroundStyle(Color.ink)
+                } header: {
+                    Text("手環金鑰")
+                } footer: {
+                    Text(keyError ?? "選「我的 iPhone」裡的 Mi Fitness 資料夾。重新配對手環後要再選一次。")
+                        .foregroundStyle(keyError == nil ? Color.quiet : Color.warning)
                 }
+                .listRowBackground(Color.panel)
+
+                Section("外觀") {
+                    Toggle("深色模式", isOn: $appDarkMode).tint(.signGreen)
+                }
+                .listRowBackground(Color.panel)
 
                 Section {
-                    Toggle("偽裝成 Android", isOn: $identifyAsAndroid)
+                    NavigationLink("找不到手環") { DeviceSearchView() }
+                    NavigationLink("連線紀錄") { ConnectionLogView() }
                 } header: {
-                    Text("進階")
+                    Text("連線有問題時")
+                }
+                .listRowBackground(Color.panel)
+
+                Section {
+                    Toggle("偽裝成 Android", isOn: $identifyAsAndroid).tint(.signGreen)
                 } footer: {
-                    Text("安裝手環程式時請保持關閉。若手環上找不到程式，再打開並重新連線。")
+                    Text("平常保持關閉。手環上找不到「手環導航」時才打開，然後重新連線。")
                 }
+                .listRowBackground(Color.panel)
 
-                if bleManager.isAuthenticated {
-                    Section("連線") {
-                        LabeledContent("裝置", value: bleManager.connectedDeviceName ?? bleManager.pairingInfo?.deviceName ?? "Xiaomi Smart Band 10")
-                        LabeledContent("狀態", value: "已連線")
-                        Button {
-                            Task { await bleManager.installBundledRpk() }
-                        } label: {
-                            Text(bleManager.isInstallingRpk ? "安裝中…" : "安裝／更新手環程式")
-                        }
-                        .disabled(bleManager.isInstallingRpk)
-                        if let rpkStatus = bleManager.rpkStatus {
-                            Text(rpkStatus)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Button("中斷連線", role: .destructive) {
-                            bleManager.disconnect()
+                Section {
+                    SecureField("32 位金鑰", text: $manualKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("儲存金鑰並連線") {
+                        if bleManager.applyManualAuthKey(manualKey) {
+                            manualKey = ""
+                            keyError = nil
+                        } else {
+                            keyError = "金鑰要剛好 32 個字，只能有 0–9 和 a–f。"
                         }
                     }
-                } else {
-                    Section {
-                        Button {
-                            showFolderPicker = true
-                        } label: {
-                            Label("選擇小米運動健康資料夾", systemImage: "folder.badge.gearshape")
-                        }
-
-                        if let info = bleManager.pairingInfo {
-                            LabeledContent("裝置", value: info.deviceName)
-                            if let mac = info.macAddress {
-                                LabeledContent("MAC", value: mac)
-                            }
-                            if let preview = info.encryptKeyPreview {
-                                LabeledContent("金鑰", value: preview)
-                            }
-                            LabeledContent("來源", value: info.sourceFile)
-                        }
-
-                        if let keyError {
-                            Text(keyError)
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-                    } header: {
-                        Text("1. 小米運動健康資料夾")
-                    } footer: {
-                        Text("選「我的 iPhone」裡的小米運動健康（Mi Fitness）資料夾，只要一次。金鑰只存在這支手機。")
-                    }
-
-                    Section {
-                        TextField("貼上 32 位金鑰", text: $manualKeyInput)
-                            .font(.caption.monospaced())
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-
-                        Button("儲存金鑰並連線") {
-                            let ok = bleManager.applyManualAuthKey(manualKeyInput)
-                            if ok {
-                                keyError = nil
-                                manualKeyInput = ""
-                            } else {
-                                keyError = "authKey must be exactly 32 hex characters."
-                            }
-                        }
-                        .disabled(manualKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    } header: {
-                        Text("手動輸入金鑰")
-                    } footer: {
-                        Text("上面的資料夾讀不到金鑰時才需要。金鑰等於手環的密碼，不要傳給任何人。")
-                    }
-
-                    Section("2. 藍牙連線") {
-                        LabeledContent("藍牙", value: bleManager.bluetoothState)
-                        LabeledContent("狀態", value: bleManager.connectionStatus)
-
-                        HStack {
-                            Button("連線") {
-                                bleManager.connectDirectly(userInitiated: true)
-                            }
-                            .buttonStyle(.borderedProminent)
-
-                            Button(bleManager.isScanning ? "停止搜尋" : "搜尋裝置") {
-                                if bleManager.isScanning {
-                                    bleManager.stopScan()
-                                } else {
-                                    bleManager.startScan()
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-
-                    if !bleManager.devices.isEmpty {
-                        Section("找到的裝置") {
-                            ForEach(bleManager.devices) { device in
-                                Button {
-                                    bleManager.connect(to: device)
-                                } label: {
-                                    HStack {
-                                        VStack(alignment: .leading) {
-                                            Text(device.name)
-                                                .font(.subheadline.weight(device.isLikelyXiaomi ? .bold : .regular))
-                                            Text(device.id.uuidString)
-                                                .font(.caption2.monospaced())
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        Text("\(device.rssi) dBm")
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    .disabled(manualKey.isEmpty)
+                } header: {
+                    Text("手動輸入金鑰")
+                } footer: {
+                    Text("上面的資料夾讀不到金鑰時才需要。金鑰等於手環的密碼，不要傳給任何人。")
                 }
+                .listRowBackground(Color.panel)
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.ground)
             .navigationTitle("設定")
             .sheet(isPresented: $showFolderPicker) {
                 FolderPickerView { result in
@@ -153,6 +81,69 @@ struct BandSetupTabView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct DeviceSearchView: View {
+    @EnvironmentObject private var bleManager: MiBandBLEManager
+
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("藍牙", value: bleManager.bluetoothState)
+                LabeledContent("狀態", value: bleManager.connectionStatus)
+                Button(bleManager.isScanning ? "停止搜尋" : "搜尋附近的手環") {
+                    bleManager.isScanning ? bleManager.stopScan() : bleManager.startScan()
+                }
+            } footer: {
+                Text("先到 iPhone「設定」把藍牙關閉再打開，並完全關閉小米運動健康。")
+            }
+            .listRowBackground(Color.panel)
+
+            if !bleManager.devices.isEmpty {
+                Section("附近的手環") {
+                    ForEach(bleManager.devices) { device in
+                        Button { bleManager.connect(to: device) } label: {
+                            LabeledContent(device.name, value: device.rssi > -65 ? "很近" : device.rssi > -80 ? "附近" : "較遠")
+                        }
+                        .foregroundStyle(Color.ink)
+                    }
+                }
+                .listRowBackground(Color.panel)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.ground)
+        .navigationTitle("找不到手環")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct ConnectionLogView: View {
+    @EnvironmentObject private var bleManager: MiBandBLEManager
+    @State private var copied = false
+
+    var body: some View {
+        List {
+            if bleManager.logs.isEmpty {
+                Text("連線後，這裡會出現每一步的紀錄。").foregroundStyle(Color.quiet)
+            }
+            ForEach(Array(bleManager.logs.enumerated()), id: \.offset) { _, line in
+                Text(line).font(.footnote).textSelection(.enabled)
+            }
+            .listRowBackground(Color.panel)
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.ground)
+        .navigationTitle("連線紀錄")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Button(copied ? "已複製" : "複製") {
+                UIPasteboard.general.string = bleManager.logs.joined(separator: "\n")
+                copied = true
+            }
+            .disabled(bleManager.logs.isEmpty)
         }
     }
 }

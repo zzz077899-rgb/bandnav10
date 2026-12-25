@@ -14,6 +14,8 @@ struct NavRouteStep {
 final class NavRoute {
     let polyline: MKPolyline
     let steps: [NavRouteStep]
+    /// Expected travel time in seconds, or 0 when the router gave none.
+    let duration: TimeInterval
 
     fileprivate lazy var points: [MKMapPoint] = Array(
         UnsafeBufferPointer(start: polyline.points(), count: polyline.pointCount)
@@ -30,9 +32,10 @@ final class NavRoute {
         return lengths
     }()
 
-    init(polyline: MKPolyline, steps: [NavRouteStep]) {
+    init(polyline: MKPolyline, steps: [NavRouteStep], duration: TimeInterval = 0) {
         self.polyline = polyline
         self.steps = steps
+        self.duration = duration
     }
 }
 
@@ -44,6 +47,15 @@ struct TurnArrow: Identifiable {
 }
 
 extension NavRoute {
+    /// Metres and seconds left, measured along the route from the point nearest the rider.
+    func remaining(from rider: CLLocationCoordinate2D) -> (metres: CLLocationDistance, seconds: TimeInterval)? {
+        guard let total = lengths.last, total > 0 else { return nil }
+        let here = MKMapPoint(rider)
+        guard let nearest = points.indices.min(by: { points[$0].distance(to: here) < points[$1].distance(to: here) }) else { return nil }
+        let left = total - lengths[nearest]
+        return (left, duration * left / total)
+    }
+
     /// The next two turns ahead of the rider, like the band frame.
     func turnArrows(from rider: CLLocationCoordinate2D) -> [TurnArrow] {
         guard points.count > 2 else { return [] }
@@ -85,7 +97,11 @@ extension NavRoute {
 /// Motorcycle routing with the Valhalla `motor_scooter` profile.
 enum ValhallaRouter {
     private struct Response: Decodable { let trip: Trip }
-    private struct Trip: Decodable { let legs: [Leg] }
+    private struct Trip: Decodable {
+        let legs: [Leg]
+        let summary: Summary?
+    }
+    private struct Summary: Decodable { let time: Double? }
     private struct Leg: Decodable {
         let shape: String
         let maneuvers: [Maneuver]
@@ -114,7 +130,8 @@ enum ValhallaRouter {
         let json = try JSONSerialization.data(withJSONObject: request)
         components.queryItems = [URLQueryItem(name: "json", value: String(decoding: json, as: UTF8.self))]
         let data = try await RouteRequest.data(from: components.url!)
-        guard let leg = try JSONDecoder().decode(Response.self, from: data).trip.legs.first else {
+        let trip = try JSONDecoder().decode(Response.self, from: data).trip
+        guard let leg = trip.legs.first else {
             throw URLError(.cannotParseResponse)
         }
 
@@ -127,7 +144,7 @@ enum ValhallaRouter {
                 endCoordinate: points[min(maneuver.begin_shape_index, points.count - 1)]
             )
         }
-        return NavRoute(polyline: MKPolyline(coordinates: points, count: points.count), steps: steps)
+        return NavRoute(polyline: MKPolyline(coordinates: points, count: points.count), steps: steps, duration: trip.summary?.time ?? 0)
     }
 
     // Valhalla DirectionsLeg.Maneuver.Type values.

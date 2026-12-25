@@ -1,4 +1,5 @@
 import SwiftUI
+import MapKit
 
 @main
 struct BandNavApp: App {
@@ -20,9 +21,26 @@ struct BandNavApp: App {
                         navEngine.setForeground(phase == .active)
                     }
                 }
+                #if DEBUG
+                .task { await prepareScreenshot() }
+                #endif
                 .task {
                     await BandStreamController(navEngine: navEngine, bleManager: bleManager).run()
                 }
         }
     }
+
+    #if DEBUG
+    /// Launch arguments for simulator screenshots: -shotTab band -shotRide YES -shotBand YES
+    private func prepareScreenshot() async {
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "shotBand") { bleManager.pretendConnected() }
+        guard defaults.bool(forKey: "shotRide") else { return }
+        for _ in 0..<50 where navEngine.userLocation == nil { try? await Task.sleep(nanoseconds: 200_000_000) }
+        let target = MKMapItem(placemark: MKPlacemark(coordinate: .init(latitude: 25.0521, longitude: 121.5331)))
+        target.name = "松江南京站"
+        await navEngine.calculateRoute(to: target)
+        navEngine.startSimulation()
+    }
+    #endif
 }

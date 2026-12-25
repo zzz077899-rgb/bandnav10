@@ -18,6 +18,7 @@ enum OsrmRouter {
     private struct Response: Decodable { let routes: [Route] }
     private struct Route: Decodable {
         let geometry: Geometry
+        let duration: Double?
         let legs: [Leg]
     }
     private struct Geometry: Decodable { let coordinates: [[Double]] }
@@ -63,7 +64,7 @@ enum OsrmRouter {
                 endCoordinate: coordinate(step.maneuver.location)
             )
         }
-        return NavRoute(polyline: MKPolyline(coordinates: points, count: points.count), steps: steps)
+        return NavRoute(polyline: MKPolyline(coordinates: points, count: points.count), steps: steps, duration: route.duration ?? 0)
     }
 
     static func turn(type: String, modifier: String?) -> TurnManeuver {
