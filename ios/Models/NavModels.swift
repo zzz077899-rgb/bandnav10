@@ -60,6 +60,7 @@ struct BandPairingInfo: Equatable {
     let sourceFile: String
     var candidateKeys: [String] = []
     var candidateSources: [String: String] = [:]
+    var scanNotes: [String] = []
 }
 
 struct DiscoveredBandDevice: Identifiable, Equatable {
