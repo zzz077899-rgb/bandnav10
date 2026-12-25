@@ -25,6 +25,8 @@ enum MapFrameRenderer {
         options.scale = 1.0
         options.mapType = .mutedStandard
         options.showsBuildings = false
+        // Shop names bury the route on a screen this small.
+        options.pointOfInterestFilter = .excludingAll
         options.traitCollection = UITraitCollection(userInterfaceStyle: .dark)
         options.camera = MKMapCamera(
             lookingAtCenter: center,
