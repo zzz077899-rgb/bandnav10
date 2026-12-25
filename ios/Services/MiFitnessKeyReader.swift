@@ -103,21 +103,38 @@ enum MiFitnessKeyReader {
             "jpg", "jpeg", "png", "gif", "webp", "heic", "mp4", "mov", "mp3", "aac", "wav",
             "zip", "gz", "rpk", "ttf", "otf", "pdf", "lottie", "svga"
         ])
-        var files: [(url: URL, modified: Date)] = []
+        var files: [(url: URL, modified: Date, size: Int)] = []
+        var notes: [String] = []
+        // Names can hold account numbers, so long digit runs are masked before they reach the log.
+        func label(_ url: URL) -> String {
+            url.lastPathComponent.replacingOccurrences(of: #"\d{5,}"#, with: "#", options: .regularExpression)
+        }
         for case let fileURL as URL in enumerator {
             let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
             guard values?.isRegularFile == true, !skippedExtensions.contains(fileURL.pathExtension.lowercased()) else { continue }
             let size = values?.fileSize ?? 0
-            guard size > 0 && size <= 32 * 1024 * 1024 else { continue }
-            files.append((fileURL, values?.contentModificationDate ?? .distantPast))
+            guard size > 0 else { continue }
+            guard size <= 96 * 1024 * 1024 else {
+                notes.append("太大沒讀：\(label(fileURL))（\(size / 1_048_576) MB）")
+                continue
+            }
+            files.append((fileURL, values?.contentModificationDate ?? .distantPast, size))
         }
 
         // Newest first: the current band's key is the one written last.
         var finder = KeyCandidateFinder()
-        for file in files.sorted(by: { $0.modified > $1.modified }) {
+        for (index, file) in files.sorted(by: { $0.modified > $1.modified }).enumerated() {
             autoreleasepool {
-                guard let data = try? Data(contentsOf: file.url, options: .mappedIfSafe) else { return }
-                finder.scan(data, source: file.url.lastPathComponent)
+                guard let data = try? Data(contentsOf: file.url, options: .mappedIfSafe) else {
+                    notes.append("讀不到：\(label(file.url))")
+                    return
+                }
+                let before = finder.count
+                finder.scan(data, source: label(file.url))
+                if index < 12 {
+                    let minutes = Int(Date().timeIntervalSince(file.modified) / 60)
+                    notes.append("\(label(file.url))，\(minutes) 分鐘前更新，\(file.size / 1024) KB，\(finder.count - before) 組")
+                }
             }
         }
 
@@ -134,7 +151,8 @@ enum MiFitnessKeyReader {
             encryptKeyPreview: "找到 \(keys.count) 組候選",
             sourceFile: "\(files.count) 個檔案",
             candidateKeys: keys,
-            candidateSources: finder.sources
+            candidateSources: finder.sources,
+            scanNotes: notes
         )
     }
 }

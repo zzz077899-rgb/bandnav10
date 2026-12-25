@@ -137,6 +137,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             case .success(let info):
                 pairingInfo = info
                 candidateKeys = info.candidateKeys
+                info.scanNotes.prefix(30).reversed().forEach { appendLog("檔案 \($0)") }
                 appendLog("找到 \(info.candidateKeys.count) 組候選金鑰，連上手環後會自動比對")
                 if attempt == attemptId { openLink() } else { connectionStatus = "手環未連線" }
             case .failure(let error):
@@ -378,7 +379,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             return
         }
         closeLink(status: "金鑰不符（試了 \(tried) 組）")
-        appendLog("\(tried) 組金鑰都不符，已停止並放開手環")
+        appendLog("\(tried) 組金鑰都不符，已停止並放開手環。重新配對過的話，先讓小米運動健康同步一次再重選資料夾")
     }
 
     // MARK: - Band App (streaming and installation)

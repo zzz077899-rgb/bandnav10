@@ -6,7 +6,7 @@ import Foundation
 struct KeyCandidateFinder {
     enum Rank: Int { case pairingKey = 0, otherSecret = 1, unlabelled = 2, embedded = 3 }
 
-    static let limit = 40_000
+    static let limit = 60_000
     private(set) var ranked: [[String]] = [[], [], [], []]
     private(set) var sources: [String: String] = [:]
     var count: Int { ranked.reduce(0) { $0 + $1.count } }
@@ -17,6 +17,7 @@ struct KeyCandidateFinder {
     }
 
     mutating func scan(_ data: Data, source: String) {
+        scanRaw([UInt8](data), source: source)
         let bytes: [UInt8]
         if data.starts(with: Data("bplist".utf8)),
            let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) {
@@ -31,9 +32,9 @@ struct KeyCandidateFinder {
             var end = i
             while end < bytes.count, Self.isBase64(bytes[end]) { end += 1 }
             if end - i == 22, end + 1 < bytes.count, bytes[end] == 0x3D, bytes[end + 1] == 0x3D {
-                let label = rank(before: i, in: bytes)
-                if label != .unlabelled,
-                   let raw = Data(base64Encoded: String(decoding: bytes[i..<(end + 2)], as: UTF8.self)), raw.count == 16 {
+                let found = rank(before: i, in: bytes)
+                let label = found == .unlabelled ? Rank.embedded : found
+                if let raw = Data(base64Encoded: String(decoding: bytes[i..<(end + 2)], as: UTF8.self)), raw.count == 16 {
                     add(raw.map { String(format: "%02x", $0) }.joined(), label, source)
                 }
             } else if end - i >= 32 {
@@ -42,6 +43,31 @@ struct KeyCandidateFinder {
             i = end
         }
     }
+
+    /// Keys kept as 16 raw bytes (protobuf fields and plist data) or as UTF-16 text.
+    private mutating func scanRaw(_ b: [UInt8], source: String) {
+        guard b.count >= 18 else { return }
+        for i in 0..<(b.count - 17) where b[i + 1] == 0x10 {
+            var start = i + 2
+            if b[i] == 0x4F, b[i + 2] == 0x10 { start = i + 3 } else if b[i] & 7 != 2 || b[i] == 0 { continue }
+            guard start + 16 <= b.count else { continue }
+            let raw = b[start..<(start + 16)]
+            // Real keys are random; text and padding are not.
+            guard Set(raw).count >= 11, raw.contains(where: { $0 > 0x7F }) else { continue }
+            add(raw.map { Self.hexPairs[Int($0)] }.joined(), .embedded, source)
+        }
+        var i = 0
+        while i + 64 <= b.count {
+            var n = 0
+            while i + n * 2 + 1 < b.count, Self.isHex(b[i + n * 2]), b[i + n * 2 + 1] == 0 { n += 1 }
+            if n == 32 {
+                add(String(decoding: stride(from: i, to: i + 64, by: 2).map { b[$0] }, as: UTF8.self).lowercased(), .unlabelled, source)
+            }
+            i += max(1, n * 2)
+        }
+    }
+
+    private static let hexPairs = (0...255).map { String(format: "%02x", $0) }
 
     /// SQLite stores columns back to back, so a key can touch the text before or after it.
     private mutating func scanHex(_ bytes: [UInt8], from: Int, to: Int, source: String) {
