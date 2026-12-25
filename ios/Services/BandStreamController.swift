@@ -13,6 +13,7 @@ final class BandStreamController {
     private var idleSince: Date?
     private var wasStreaming = false
     private var mapSent = false
+    private var lastNotice: String?
     private var cues = TurnCues()
     private var lastMapLocation: CLLocation?
     private var lastMapDate: Date = .distantPast
@@ -113,15 +114,18 @@ final class BandStreamController {
         await launchBandAppIfNeeded()
         // Navigation may have been stopped while the band app was opening.
         guard navEngine.isNavigating, let step = navEngine.currentStep else { return }
-        let mode = buzz(for: step)
+        let notice = navEngine.routeNotice
+        // Turns of a route that no longer fits get no cue; one short buzz says to look.
+        let mode = notice == nil ? buzz(for: step) : notice != lastNotice ? "short" : nil
+        lastNotice = notice
         // Near a turn the band shows only a big arrow, so no map upload can hold up a cue.
         // Parking has no such arrow, so there the map keeps going.
-        let near = step.maneuver != .arrive && step.distanceMeters <= TurnCues.bigArrowMetres(metresPerSecond)
+        let near = notice == nil && step.maneuver != .arrive && step.distanceMeters <= TurnCues.bigArrowMetres(metresPerSecond)
         bleManager.sendNavVector(
             speedKmh: navEngine.speedKmh,
             distance: step.formattedDistance,
-            street: step.streetName,
-            maneuver: step.maneuver.velaKey,
+            street: notice ?? step.streetName,
+            maneuver: notice == nil ? step.maneuver.velaKey : "STRAIGHT",
             vibrate: mode != nil,
             vibrateMode: mode,
             orientation: orientation,
@@ -176,6 +180,7 @@ final class BandStreamController {
             bleManager.sendNavIdle()
         }
         wasStreaming = false
+        lastNotice = nil
         cues.reset()
         lastMapLocation = nil
         lastMapDate = .distantPast

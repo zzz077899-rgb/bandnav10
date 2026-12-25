@@ -3,7 +3,7 @@ import SwiftUI
 /// The next turn, drawn as a Taiwanese guide sign: green plate, white inset border.
 struct TurnSign: View {
     let step: NavStepInfo
-    let isRerouting: Bool
+    var notice: String?
 
     private var distance: (value: String, unit: String) {
         let parts = step.formattedDistance.split(separator: " ")
@@ -26,7 +26,7 @@ struct TurnSign: View {
                     Text(distance.unit)
                         .font(.title3.weight(.semibold))
                 }
-                Text(isRerouting ? "重新規劃路線" : step.streetName)
+                Text(notice ?? step.streetName)
                     .font(.title2.weight(.bold))
                     .lineLimit(2)
                     .minimumScaleFactor(0.75)

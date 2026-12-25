@@ -153,11 +153,17 @@ enum ValhallaRouter {
         from origin: CLLocationCoordinate2D,
         to destination: CLLocationCoordinate2D,
         destinationName: String,
-        costing: String
+        costing: String,
+        heading: Double? = nil
     ) async throws -> NavRoute {
+        var start: [String: Any] = ["lat": origin.latitude, "lon": origin.longitude]
+        if let heading {
+            start["heading"] = Int(heading.rounded()) % 360
+            start["heading_tolerance"] = 60
+        }
         let request: [String: Any] = [
             "locations": [
-                ["lat": origin.latitude, "lon": origin.longitude],
+                start,
                 ["lat": destination.latitude, "lon": destination.longitude]
             ],
             "costing": costing,

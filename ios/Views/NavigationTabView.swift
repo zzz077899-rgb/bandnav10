@@ -92,7 +92,7 @@ struct NavigationTabView: View {
     private var topPanel: some View {
         VStack(spacing: 10) {
             if navEngine.isNavigating, let step = navEngine.currentStep {
-                TurnSign(step: step, isRerouting: navEngine.isRerouting)
+                TurnSign(step: step, notice: navEngine.routeNotice)
                 if !bleManager.isAuthenticated { bandStatus }
             } else {
                 searchPanel

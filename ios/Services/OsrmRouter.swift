@@ -38,7 +38,8 @@ enum OsrmRouter {
         from origin: CLLocationCoordinate2D,
         to destination: CLLocationCoordinate2D,
         destinationName: String,
-        mode: TravelMode
+        mode: TravelMode,
+        heading: Double? = nil
     ) async throws -> NavRoute {
         // The OSRM demo server only has the car profile, so walking and cycling use the FOSSGIS servers.
         let base: String
@@ -48,8 +49,15 @@ enum OsrmRouter {
         case .motor, .car: base = "https://router.project-osrm.org/route/v1/driving/"
         }
         let path = "\(origin.longitude),\(origin.latitude);\(destination.longitude),\(destination.latitude)"
-        let url = URL(string: base + path + "?overview=full&geometries=geojson&steps=true")!
-        let data = try await RouteRequest.data(from: url)
+        let query = "?overview=full&geometries=geojson&steps=true"
+        var data: Data?
+        if let heading {
+            // Refused when no road near here runs that way; then any direction will do.
+            let degrees = Int(heading.rounded()) % 360
+            data = try? await RouteRequest.data(from: URL(string: base + path + query + "&bearings=\(degrees),60%3B")!)
+        }
+        if data == nil { data = try await RouteRequest.data(from: URL(string: base + path + query)!) }
+        guard let data else { throw URLError(.badServerResponse) }
         guard let route = try JSONDecoder().decode(Response.self, from: data).routes.first else {
             throw URLError(.cannotParseResponse)
         }

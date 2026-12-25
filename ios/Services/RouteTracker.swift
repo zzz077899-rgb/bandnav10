@@ -63,6 +63,25 @@ struct RouteTracker {
         while stepIndex < stepAt.count - 1, hit.at > stepAt[stepIndex] + 5 { stepIndex += 1 }
     }
 
+    /// Degrees between a direction of travel and the route here. Where the route turns, crosses itself
+    /// or comes back along the same road, the part that fits best counts.
+    func headingGap(lat: Double, lon: Double, course: Double) -> Double? {
+        guard let s = along else { return nil }
+        let hx = (lon - lon0) * metresPerLon, hy = (lat - lat0) * 111_320.0
+        let reach = max(35, offRoute + 15)
+        var best: Double?
+        for i in 1..<x.count where lengths[i] >= s - 60 && lengths[i - 1] <= s + 250 {
+            let vx = x[i] - x[i - 1], vy = y[i] - y[i - 1], len = lengths[i] - lengths[i - 1]
+            guard len > 0 else { continue }
+            let t = min(1, max(0, ((hx - x[i - 1]) * vx + (hy - y[i - 1]) * vy) / (len * len)))
+            guard hypot(hx - x[i - 1] - t * vx, hy - y[i - 1] - t * vy) <= reach else { continue }
+            let way = atan2(vx, vy) * 180 / .pi
+            let gap = abs((way - course + 900).truncatingRemainder(dividingBy: 360) - 180)
+            best = min(best ?? 180, gap)
+        }
+        return best
+    }
+
     func distance(toStep i: Int) -> Double { max(0, stepAt[i] - (along ?? 0)) }
 
     /// With `last`, a far-off part of the route must fit clearly better to win: a parallel street or

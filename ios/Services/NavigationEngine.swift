@@ -71,8 +71,9 @@ final class NavigationEngine: NSObject, ObservableObject {
 
     private let locationManager = CLLocationManager()
     private var activeDestination: MKMapItem?
-    private var offRouteStreak: Int = 0
-    private var lastRerouteDate: Date = .distantPast
+    private var judge = RerouteJudge()
+    /// Shown instead of the street name while the route on screen is not to be trusted.
+    @Published private(set) var routeNotice: String?
     private var tracker: RouteTracker?
     private var arrivalTask: Task<Void, Never>?
     private var routeRequestId = 0
@@ -350,8 +351,7 @@ final class NavigationEngine: NSObject, ObservableObject {
             activeDestination = destination
             activeRoute = route
             destinationName = destination.name ?? "目的地"
-            offRouteStreak = 0
-            lastRerouteDate = .distantPast
+            resetReroute()
             isNavigating = true
             isRerouting = false
             errorMessage = nil
@@ -362,19 +362,20 @@ final class NavigationEngine: NSObject, ObservableObject {
         }
     }
 
-    private func fetchRoute(from origin: CLLocationCoordinate2D, to destination: MKMapItem) async throws -> NavRoute {
+    /// With a heading, the route sets off the way the rider is already going.
+    private func fetchRoute(from origin: CLLocationCoordinate2D, to destination: MKMapItem, heading: Double? = nil) async throws -> NavRoute {
         let target = destination.placemark.coordinate
         let name = destination.name ?? "目的地"
         // The other server's car profile would send scooters onto freeways, so motor has no stand-in.
         if travelMode == .motor {
-            return try await ValhallaRouter.route(from: origin, to: target, destinationName: name, costing: "motor_scooter")
+            return try await ValhallaRouter.route(from: origin, to: target, destinationName: name, costing: "motor_scooter", heading: heading)
         }
         do {
-            return try await OsrmRouter.route(from: origin, to: target, destinationName: name, mode: travelMode)
+            return try await OsrmRouter.route(from: origin, to: target, destinationName: name, mode: travelMode, heading: heading)
         } catch {
             return try await ValhallaRouter.route(
                 from: origin, to: target, destinationName: name,
-                costing: travelMode == .walk ? "pedestrian" : travelMode == .bike ? "bicycle" : "auto"
+                costing: travelMode == .walk ? "pedestrian" : travelMode == .bike ? "bicycle" : "auto", heading: heading
             )
         }
     }
@@ -398,8 +399,7 @@ final class NavigationEngine: NSObject, ObservableObject {
         activeRoute = nil
         currentStep = nil
         destinationName = ""
-        offRouteStreak = 0
-        lastRerouteDate = .distantPast
+        resetReroute()
     }
 
     private func updateCurrentStep() {
@@ -491,43 +491,58 @@ final class NavigationEngine: NSObject, ObservableObject {
     }
 
     private func maybeReroute(from location: CLLocation) {
-        guard isNavigating,
-              !isRerouting,
-              let dest = activeDestination,
-              tracker != nil,
-              location.horizontalAccuracy >= 0,
-              location.horizontalAccuracy <= 40 else {
+        guard isNavigating, !isRerouting, let dest = activeDestination, let tracker else { return }
+        let hasWay = location.course >= 0 && (location.courseAccuracy < 0 || location.courseAccuracy <= 45)
+        let fix = RerouteJudge.Fix(
+            time: location.timestamp,
+            offRoute: tracker.offRoute,
+            accuracy: location.horizontalAccuracy,
+            mps: max(0, location.speed),
+            headingGap: hasWay ? tracker.headingGap(
+                lat: location.coordinate.latitude, lon: location.coordinate.longitude, course: location.course) : nil,
+            metresToUTurn: currentStep?.maneuver == .uTurn ? currentStep?.distanceMeters : nil,
+            remaining: tracker.remaining
+        )
+        guard let reason = judge.check(fix) else {
+            // Found the way back on their own.
+            if routeNotice != nil, tracker.offRoute <= 15, (fix.headingGap ?? 0) < 45 { clearNotice() }
             return
         }
 
-        if (tracker?.offRoute ?? 0) <= 45 {
-            offRouteStreak = 0
-            return
-        }
-
-        offRouteStreak += 1
-        guard offRouteStreak >= 2, Date().timeIntervalSince(lastRerouteDate) >= 12.0 else {
-            return
-        }
-
-        offRouteStreak = 0
-        lastRerouteDate = Date()
+        print("Reroute: \(reason.rawValue), \(Int(tracker.offRoute)) m off")
         isRerouting = true
-        let origin = location.coordinate
+        routeNotice = "重新規劃中"
+        let requestId = routeRequestId
+        let heading = hasWay && location.speed >= 1.5 ? location.course : nil
 
         Task { @MainActor in
             defer { isRerouting = false }
-            let requestId = routeRequestId
-
-            if let newRoute = try? await fetchRoute(from: origin, to: dest),
-               requestId == routeRequestId,
-               isNavigating,
-               activeDestination === dest {
-                activeRoute = newRoute
-                offRouteStreak = 0
-                updateCurrentStep()
+            let found = try? await fetchRoute(from: location.coordinate, to: dest, heading: heading)
+            guard requestId == routeRequestId, isNavigating, activeDestination === dest else { return }
+            guard let found else {
+                let wait = Int(judge.failed(at: Date()))
+                routeNotice = "路線更新失敗"
+                errorMessage = Self.rerouteError + "，\(wait) 秒後再試。畫面上可能是舊路線。"
+                return
             }
+            activeRoute = found
+            clearNotice()
+            updateCurrentStep()
+            judge.succeeded(at: Date(), startGap: self.tracker?.offRoute ?? 0)
         }
+    }
+
+    private static let rerouteError = "重新規劃失敗"
+
+    private func clearNotice() {
+        routeNotice = nil
+        if errorMessage?.hasPrefix(Self.rerouteError) == true { errorMessage = nil }
+    }
+
+    private func resetReroute() {
+        // Bicycles and walkers can be a whole lane away within this; motor traffic keeps to the road.
+        judge = RerouteJudge(baseMetres: travelMode == .bike || travelMode == .walk ? 25 : 35)
+        clearNotice()
     }
 
 }
