@@ -22,6 +22,17 @@ enum TurnManeuver: String, Codable {
         }
     }
 
+    /// Buzz pattern on the band: two short for left, three for right, so it works unseen.
+    var buzz: String? {
+        switch self {
+        case .turnLeft, .slightLeft: return "left"
+        case .turnRight, .slightRight: return "right"
+        case .uTurn: return "uturn"
+        case .arrive: return "arrive"
+        case .straight: return nil
+        }
+    }
+
     /// Matches `ARROWS` keys in `band-app/src/pages/index/index.ux`.
     var velaKey: String {
         switch self {
@@ -41,6 +52,7 @@ struct NavStepInfo: Identifiable, Equatable {
     let maneuver: TurnManeuver
     let distanceMeters: CLLocationDistance
     let streetName: String
+    var index = 0
 
     var formattedDistance: String {
         if distanceMeters >= 1000 {

@@ -31,7 +31,9 @@ final class NavigationEngine: NSObject, ObservableObject {
     @Published var speedKmh: Int = 0
     @Published var headingDegrees: CLLocationDirection = 0
     @Published var searchResults: [MKMapItem] = []
-    @Published var activeRoute: NavRoute?
+    @Published var activeRoute: NavRoute? {
+        didSet { tracker = activeRoute.flatMap(Self.makeTracker) }
+    }
     @Published var destinationName: String = ""
     @Published var currentStep: NavStepInfo?
     @Published var isNavigating: Bool = false {
@@ -53,10 +55,8 @@ final class NavigationEngine: NSObject, ObservableObject {
     private var activeDestination: MKMapItem?
     private var offRouteStreak: Int = 0
     private var lastRerouteDate: Date = .distantPast
-    private var stepIndex: Int = 0
+    private var tracker: RouteTracker?
     private var arrivalTask: Task<Void, Never>?
-    private var trackedTurn: CLLocation?
-    private var closestTurnMeters = CLLocationDistance.greatestFiniteMagnitude
     private var routeRequestId = 0
     private var simulationTask: Task<Void, Never>?
 
@@ -218,8 +218,7 @@ final class NavigationEngine: NSObject, ObservableObject {
             let tickSeconds = 1.2
             let stride = Double(speedKmh) / 3.6 * tickSeconds
             repeat {
-                self?.stepIndex = 0
-                self?.trackedTurn = nil
+                self?.tracker?.reset()
                 var offset = 0.0
                 for (from, to) in zip(points, points.dropFirst()) {
                     let length = CLLocation(latitude: from.latitude, longitude: from.longitude)
@@ -309,7 +308,6 @@ final class NavigationEngine: NSObject, ObservableObject {
             destinationName = destination.name ?? "目的地"
             offRouteStreak = 0
             lastRerouteDate = .distantPast
-            stepIndex = Self.firstStepIndex(of: route)
             isNavigating = true
             isRerouting = false
             errorMessage = nil
@@ -323,10 +321,26 @@ final class NavigationEngine: NSObject, ObservableObject {
     private func fetchRoute(from origin: CLLocationCoordinate2D, to destination: MKMapItem) async throws -> NavRoute {
         let target = destination.placemark.coordinate
         let name = destination.name ?? "目的地"
+        // The other server's car profile would send scooters onto freeways, so motor has no stand-in.
         if travelMode == .motor {
-            return try await ValhallaRouter.route(from: origin, to: target, destinationName: name)
+            return try await ValhallaRouter.route(from: origin, to: target, destinationName: name, costing: "motor_scooter")
         }
-        return try await OsrmRouter.route(from: origin, to: target, destinationName: name, mode: travelMode)
+        do {
+            return try await OsrmRouter.route(from: origin, to: target, destinationName: name, mode: travelMode)
+        } catch {
+            return try await ValhallaRouter.route(
+                from: origin, to: target, destinationName: name,
+                costing: travelMode == .walk ? "pedestrian" : "auto"
+            )
+        }
+    }
+
+    private static func makeTracker(_ route: NavRoute) -> RouteTracker? {
+        let line = UnsafeBufferPointer(start: route.polyline.points(), count: route.polyline.pointCount)
+        return RouteTracker(
+            points: line.map { RouteTracker.Point(lat: $0.coordinate.latitude, lon: $0.coordinate.longitude) },
+            steps: route.steps.map { RouteTracker.Point(lat: $0.endCoordinate.latitude, lon: $0.endCoordinate.longitude) }
+        )
     }
 
     func stopNavigation() {
@@ -342,7 +356,6 @@ final class NavigationEngine: NSObject, ObservableObject {
         destinationName = ""
         offRouteStreak = 0
         lastRerouteDate = .distantPast
-        stepIndex = 0
     }
 
     private func updateCurrentStep() {
@@ -351,18 +364,21 @@ final class NavigationEngine: NSObject, ObservableObject {
             return
         }
 
-        if let here = userLocation, stepIndex < route.steps.count - 1 {
-            let turn = location(of: route.steps[stepIndex])
-            if isTurnPassed(turn, distance: here.distance(from: turn)) {
-                stepIndex += 1
-            }
+        if let here = userLocation?.coordinate { tracker?.update(lat: here.latitude, lon: here.longitude) }
+        guard let tracker, tracker.along != nil else {
+            let first = route.steps[min(1, route.steps.count - 1)]
+            currentStep = NavStepInfo(maneuver: first.maneuver, distanceMeters: first.distance, streetName: first.streetName)
+            return
         }
-
-        let step = route.steps[min(stepIndex, route.steps.count - 1)]
+        // "Go straight, the road changes name" is not an instruction anyone needs on the wrist.
+        let last = route.steps.count - 1
+        let next = (tracker.stepIndex...last).first { route.steps[$0].maneuver != .straight } ?? last
+        let step = route.steps[next]
         currentStep = NavStepInfo(
             maneuver: step.maneuver,
-            distanceMeters: userLocation?.distance(from: location(of: step)) ?? step.distance,
-            streetName: step.streetName
+            distanceMeters: tracker.distance(toStep: next),
+            streetName: step.streetName,
+            index: next
         )
         endSoonAfterArrival()
     }
@@ -383,40 +399,23 @@ final class NavigationEngine: NSObject, ObservableObject {
         return step.distanceMeters < 30
     }
 
-    private static func firstStepIndex(of route: NavRoute) -> Int {
-        route.steps.count > 1 ? 1 : 0
-    }
-
-    private func location(of step: NavRouteStep) -> CLLocation {
-        CLLocation(latitude: step.endCoordinate.latitude, longitude: step.endCoordinate.longitude)
-    }
-
-    /// Reached, or approached and now receding, so a GPS track that misses the turn point
-    /// cannot leave the instruction stuck.
-    private func isTurnPassed(_ turn: CLLocation, distance: CLLocationDistance) -> Bool {
-        if trackedTurn.map({ $0.distance(from: turn) > 1 }) ?? true {
-            trackedTurn = turn
-            closestTurnMeters = .greatestFiniteMagnitude
-        }
-        closestTurnMeters = min(closestTurnMeters, distance)
-        return distance < NavilConstants.turnReachedMeters
-            || (closestTurnMeters < NavilConstants.turnNearbyMeters
-                && distance > closestTurnMeters + NavilConstants.turnPassedMarginMeters)
+    /// Metres along the road and seconds left.
+    var remaining: (metres: CLLocationDistance, seconds: TimeInterval)? {
+        guard let route = activeRoute, let tracker, tracker.along != nil, tracker.total > 0 else { return nil }
+        return (tracker.remaining, route.duration * tracker.remaining / tracker.total)
     }
 
     private func maybeReroute(from location: CLLocation) {
         guard isNavigating,
               !isRerouting,
-              let route = activeRoute,
               let dest = activeDestination,
-              route.polyline.pointCount >= 2,
+              tracker != nil,
               location.horizontalAccuracy >= 0,
               location.horizontalAccuracy <= 40 else {
             return
         }
 
-        let dist = Self.distanceToPolylineMeters(point: location.coordinate, polyline: route.polyline)
-        if dist <= 45.0 {
+        if (tracker?.offRoute ?? 0) <= 45 {
             offRouteStreak = 0
             return
         }
@@ -440,47 +439,12 @@ final class NavigationEngine: NSObject, ObservableObject {
                isNavigating,
                activeDestination === dest {
                 activeRoute = newRoute
-                stepIndex = Self.firstStepIndex(of: newRoute)
                 offRouteStreak = 0
                 updateCurrentStep()
             }
         }
     }
 
-    private static func distanceToPolylineMeters(point: CLLocationCoordinate2D, polyline: MKPolyline) -> Double {
-        let count = polyline.pointCount
-        guard count > 0 else { return .infinity }
-        let pts = polyline.points()
-        let earthRadius = 6_371_000.0
-        let cosLat = cos(point.latitude * .pi / 180.0)
-
-        if count == 1 {
-            let c = pts[0].coordinate
-            let dx = (c.longitude - point.longitude) * (.pi / 180.0) * cosLat * earthRadius
-            let dy = (c.latitude - point.latitude) * (.pi / 180.0) * earthRadius
-            return hypot(dx, dy)
-        }
-
-        var minDist = Double.infinity
-        for i in 0..<(count - 1) {
-            let a = pts[i].coordinate
-            let b = pts[i + 1].coordinate
-            let ax = (a.longitude - point.longitude) * (.pi / 180.0) * cosLat * earthRadius
-            let ay = (a.latitude - point.latitude) * (.pi / 180.0) * earthRadius
-            let bx = (b.longitude - point.longitude) * (.pi / 180.0) * cosLat * earthRadius
-            let by = (b.latitude - point.latitude) * (.pi / 180.0) * earthRadius
-
-            let vx = bx - ax
-            let vy = by - ay
-            let lenSq = vx * vx + vy * vy
-            let t: Double = lenSq > 1e-6 ? min(1.0, max(0.0, -(ax * vx + ay * vy) / lenSq)) : 0.0
-            let dist = hypot(ax + t * vx, ay + t * vy)
-            if dist < minDist {
-                minDist = dist
-            }
-        }
-        return minDist
-    }
 }
 
 extension NavigationEngine: CLLocationManagerDelegate {

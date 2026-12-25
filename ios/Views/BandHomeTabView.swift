@@ -49,7 +49,7 @@ struct BandHomeTabView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(bleManager.connectedDeviceName ?? "小米手環 10")
                     if bleManager.isAuthenticated, let battery = bleManager.batteryPercent {
-                        Label("電量 \(battery)%", systemImage: battery > 20 ? "battery.75percent" : "battery.25percent")
+                        Label("電量 \(battery)%", systemImage: "battery.\([0, 25, 50, 75, 100].min { abs($0 - battery) < abs($1 - battery) }!)percent")
                     }
                     if bleManager.isAuthenticated, let firmware = bleManager.firmwareVersion {
                         Text("韌體 \(firmware)")
@@ -63,6 +63,7 @@ struct BandHomeTabView: View {
         }
         .padding(.leading, 24)
         .padding(.trailing, 16)
+        .padding(.bottom, 24)
     }
 
     @ViewBuilder private var mainAction: some View {

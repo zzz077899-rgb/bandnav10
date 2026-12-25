@@ -13,8 +13,7 @@ final class BandStreamController {
     private var idleSince: Date?
     private var wasStreaming = false
     private var mapSent = false
-    private var lastShortVibrateKey: String?
-    private var lastLongVibrateKey: String?
+    private var cues = TurnCues()
     private var lastMapLocation: CLLocation?
     private var lastMapDate: Date = .distantPast
     private var lastMapOrientation: String = ""
@@ -98,9 +97,9 @@ final class BandStreamController {
         await launchBandAppIfNeeded()
         // Navigation may have been stopped while the band app was opening.
         guard navEngine.isNavigating, let step = navEngine.currentStep else { return }
-        let mode = vibrateMode(for: step)
-        // The HUD goes first so it never waits on a map upload, which takes over a second and is
-        // skipped while the repeating buzz needs every tick.
+        let mode = buzz(for: step)
+        // Near a turn the band shows only a big arrow, so no map upload can hold up a cue.
+        let near = step.distanceMeters <= TurnCues.bigArrowMetres(metresPerSecond)
         bleManager.sendNavVector(
             speedKmh: navEngine.speedKmh,
             distance: step.formattedDistance,
@@ -108,9 +107,10 @@ final class BandStreamController {
             maneuver: step.maneuver.velaKey,
             vibrate: mode != nil,
             vibrateMode: mode,
-            orientation: orientation
+            orientation: orientation,
+            near: near
         )
-        if mode != "long" {
+        if !near || orientation == "landscape" {
             await sendDarkMapIfNeeded()
         }
     }
@@ -128,8 +128,7 @@ final class BandStreamController {
             bleManager.sendNavIdle()
         }
         wasStreaming = false
-        lastShortVibrateKey = nil
-        lastLongVibrateKey = nil
+        cues.reset()
         lastMapLocation = nil
         lastMapDate = .distantPast
         lastMapOrientation = ""
@@ -138,31 +137,15 @@ final class BandStreamController {
         lastMapRouteId = nil
     }
 
-    /// Short buzz once at 50 m, then a long buzz on every tick at 30 m until the turn is passed.
-    /// Repeating pauses while stopped. Arrival buzzes long only once, since the rider stays there.
-    private func vibrateMode(for step: NavStepInfo) -> String? {
-        let key = "\(step.maneuver.velaKey)_\(step.streetName)"
-        let lead = Double(navEngine.speedKmh) / 3.6 * NavilConstants.vibrateLeadSeconds
-        let cueMeters = step.distanceMeters - lead
-        if cueMeters > NavilConstants.vibrateRearmMeters {
-            lastShortVibrateKey = nil
-            lastLongVibrateKey = nil
-        }
-        if cueMeters <= NavilConstants.vibrateLongMeters {
-            lastShortVibrateKey = key
-            if step.maneuver != .arrive {
-                // GPS drift reports 1-2 km/h while standing still.
-                return navEngine.speedKmh >= NavilConstants.vibrateRepeatMinSpeedKmh ? "long" : nil
-            }
-            if lastLongVibrateKey == key { return nil }
-            lastLongVibrateKey = key
-            return "long"
-        }
-        if cueMeters <= NavilConstants.vibrateShortMeters && lastShortVibrateKey != key {
-            lastShortVibrateKey = key
-            return "short"
-        }
-        return nil
+    private var metresPerSecond: Double {
+        // GPS drift reports 1-2 km/h while standing still.
+        navEngine.speedKmh >= 3 ? Double(navEngine.speedKmh) / 3.6 : 0
+    }
+
+    private func buzz(for step: NavStepInfo) -> String? {
+        guard let pattern = step.maneuver.buzz, let route = navEngine.activeRoute else { return nil }
+        let turn = "\(ObjectIdentifier(route).hashValue)-\(step.index)"
+        return cues.shouldBuzz(turn: turn, metres: step.distanceMeters, mps: metresPerSecond) ? pattern : nil
     }
 
     private func sendDarkMapIfNeeded() async {

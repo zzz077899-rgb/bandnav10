@@ -35,6 +35,14 @@
       </div>
     </stack>
 
+    <!-- Close to a turn: nothing but the arrow, the distance and the road -->
+    <div if="{{showNear}}" class="near-wrap">
+      <text class="near-clock">{{clock}}</text>
+      <image class="near-arrow" src="{{arrowSrc}}"></image>
+      <text class="near-distance">{{distance}}</text>
+      <text class="near-street">{{street}}</text>
+    </div>
+
     <!-- True Landscape layout: direct <stack> children with margin-left/top (Vela FW 2.3.98 safe) -->
     <stack if="{{showLandscape}}" class="landscape-wrap">
       <div class="l-bg-wrap">
@@ -82,6 +90,15 @@ const LAND_ARROWS = {
   SLIGHT_RIGHT: '/common/arrows_land/slight_right.png',
   U_TURN: '/common/arrows_land/uturn.png',
   ARRIVE: '/common/arrows_land/arrive.png'
+}
+
+const BUZZ = {
+  left: ['short', 'short'],
+  right: ['short', 'short', 'short'],
+  uturn: ['long', 'long'],
+  arrive: ['long'],
+  long: ['long'],
+  short: ['short']
 }
 
 const D_H = { '0': 26, '1': 26, '2': 26, '3': 26, '4': 26, '5': 26, '6': 26, '7': 26, '8': 26, '9': 26, colon: 16, dash: 16, dot: 14, k: 26, m: 39 }
@@ -146,6 +163,8 @@ export default {
     isLandscape: false,
     showPortrait: false,
     showLandscape: false,
+    showNear: false,
+    near: false,
     mapSrc: '',
     rxId: -1,
     rxTotal: 0,
@@ -177,6 +196,8 @@ export default {
         this.isIdle = true
         this.showPortrait = false
         this.showLandscape = false
+        this.showNear = false
+        this.near = false
         const old = this.mapSrc
         this.mapSrc = ''
         this.status = '待命'
@@ -195,14 +216,17 @@ export default {
         this.isPortrait = !land
         if (!this.isIdle) {
           this.showLandscape = land
-          this.showPortrait = !land
+          this.showNear = !land && this.near
+          this.showPortrait = !land && !this.near
         }
       }
 
       if (msg.type === 'nav' || msg.type === 'vec') {
         this.isIdle = false
+        this.near = !!msg.near
         this.showLandscape = this.isLandscape
-        this.showPortrait = !this.isLandscape
+        this.showNear = !this.isLandscape && this.near
+        this.showPortrait = !this.isLandscape && !this.near
         if (msg.speed !== undefined) {
           this.speed = String(msg.speed)
           this.speedSprites = toSprites(this.speed, 's', 32, S_H)
@@ -219,11 +243,7 @@ export default {
         if (!this.status.startsWith('FE:') && !this.status.startsWith('CE:')) {
           this.status = 'Live'
         }
-        if (msg.vibrate === 'long') {
-          vibrator.vibrate({ mode: 'long' })
-        } else if (msg.vibrate) {
-          vibrator.vibrate({ mode: 'short' })
-        }
+        if (msg.vibrate) this.buzz(msg.vibrate)
       } else if (msg.type === 'jb') {
         if (this.targetUri && this.targetUri !== this.mapSrc) {
           const incomplete = this.targetUri
@@ -251,6 +271,15 @@ export default {
       if (this.status !== 'Live') {
         this.status = '待命'
       }
+    }
+  },
+  // Told apart without looking: left 2 short, right 3 short, U-turn 2 long, arrival 1 long.
+  buzz(kind) {
+    const pattern = BUZZ[kind] || BUZZ.short
+    for (let i = 0; i < pattern.length; i++) {
+      setTimeout(() => {
+        try { vibrator.vibrate({ mode: pattern[i] }) } catch (e) {}
+      }, i * (pattern[i] === 'long' ? 900 : 320))
     }
   },
   flushWriteQueue() {
@@ -404,6 +433,41 @@ export default {
   color: #5eead4;
   font-size: 28px;
   text-align: center;
+}
+.near-wrap {
+  width: 212px;
+  height: 520px;
+  flex-direction: column;
+  align-items: center;
+  background-color: #000000;
+  padding-top: 18px;
+}
+.near-clock {
+  color: #e4e4e7;
+  font-size: 24px;
+  font-weight: bold;
+}
+.near-arrow {
+  width: 164px;
+  height: 164px;
+  margin-top: 26px;
+}
+.near-distance {
+  width: 208px;
+  color: #ffffff;
+  font-size: 62px;
+  font-weight: bold;
+  text-align: center;
+  margin-top: 8px;
+}
+.near-street {
+  width: 192px;
+  color: #ccfbf1;
+  font-size: 32px;
+  text-align: center;
+  lines: 2;
+  text-overflow: ellipsis;
+  margin-top: 4px;
 }
 .portrait-wrap {
   width: 212px;

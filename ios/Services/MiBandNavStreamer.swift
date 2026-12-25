@@ -19,7 +19,8 @@ final class MiBandNavStreamer {
         maneuver: String,
         vibrate: Bool,
         vibrateMode: String? = nil,
-        orientation: String = "portrait"
+        orientation: String = "portrait",
+        near: Bool = false
     ) {
         guard link.isAuthenticated, !link.isInstallingRpk, !isSendingFrame else { return }
         guard let fp = link.appFingerprints[packageName] else {
@@ -39,7 +40,8 @@ final class MiBandNavStreamer {
             "street": street,
             "maneuver": maneuver,
             "vibrate": vibValue,
-            "orientation": orientation
+            "orientation": orientation,
+            "near": near
         ]
         guard let json = try? JSONSerialization.data(withJSONObject: obj) else { return }
         let msgCmd = MiWearProtocol.buildThirdPartyMessage(packageName: packageName, fingerprint: fp, content: json)
