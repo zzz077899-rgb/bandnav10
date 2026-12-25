@@ -372,37 +372,37 @@ export default {
 }
 .idle-clock {
   color: #ffffff;
-  font-size: 46px;
+  font-size: 66px;
   font-weight: bold;
   text-align: center;
-  margin-top: 26px;
+  margin-top: 14px;
 }
 .idle-title {
   color: #e4e4e7;
-  font-size: 20px;
+  font-size: 34px;
   font-weight: bold;
   text-align: center;
-  margin-top: 10px;
+  margin-top: 4px;
 }
 .idle-sub {
-  color: #a1a1aa;
-  font-size: 14px;
+  color: #d4d4d8;
+  font-size: 28px;
   text-align: center;
   margin-top: 4px;
 }
 .idle-pill {
-  height: 30px;
-  padding-left: 16px;
-  padding-right: 16px;
-  border-radius: 15px;
+  height: 48px;
+  padding-left: 24px;
+  padding-right: 24px;
+  border-radius: 24px;
   background-color: #18181b;
   align-items: center;
   justify-content: center;
-  margin-top: 28px;
+  margin-top: 18px;
 }
 .idle-status {
   color: #5eead4;
-  font-size: 12px;
+  font-size: 28px;
   text-align: center;
 }
 .portrait-wrap {
@@ -418,18 +418,18 @@ export default {
   height: 372px;
 }
 .p-clock-pill {
-  margin-left: 64px;
+  margin-left: 56px;
   margin-top: 16px;
-  width: 84px;
-  height: 28px;
-  border-radius: 14px;
+  width: 100px;
+  height: 34px;
+  border-radius: 17px;
   background-color: #09090bd8;
   align-items: center;
   justify-content: center;
 }
 .clock {
   color: #e4e4e7;
-  font-size: 16px;
+  font-size: 24px;
   font-weight: bold;
   text-align: center;
 }
@@ -454,8 +454,8 @@ export default {
   justify-content: center;
 }
 .arrow-img {
-  width: 56px;
-  height: 56px;
+  width: 50px;
+  height: 50px;
   margin-right: 4px;
 }
 .speed-row {
@@ -465,7 +465,7 @@ export default {
 }
 .speed {
   color: #ffffff;
-  font-size: 26px;
+  font-size: 31px;
   font-weight: bold;
 }
 .unit-gap {
@@ -474,20 +474,20 @@ export default {
 }
 .unit {
   color: #ccfbf1;
-  font-size: 16px;
+  font-size: 21px;
   font-weight: bold;
   margin-top: 4px;
 }
 .distance {
   color: #ffffff;
-  font-size: 34px;
+  font-size: 37px;
   font-weight: bold;
   text-align: center;
 }
 .street {
-  width: 186px;
+  width: 190px;
   color: #ccfbf1;
-  font-size: 22px;
+  font-size: 27px;
   text-align: center;
   lines: 1;
   text-overflow: ellipsis;

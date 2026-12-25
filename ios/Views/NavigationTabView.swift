@@ -160,7 +160,7 @@ struct NavigationTabView: View {
                                 showBandPreview = true
                                 Task { await refreshBandFrame() }
                             } label: {
-                                Label("預覽手環畫面", systemImage: "rectangle.portrait.fill")
+                                Label("預覽", systemImage: "rectangle.portrait.fill")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent)

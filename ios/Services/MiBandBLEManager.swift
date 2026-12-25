@@ -40,6 +40,9 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     /// Most likely first. The band's reply decides which one is right.
     private var candidateKeys: [String] = []
     private var isReadingKeys = false
+    /// Consecutive handshakes the band left unanswered.
+    private var silentHandshakes = 0
+    private var isReauthenticating = false
     /// Set after no key matched, so background retries do not hammer the band.
     private var keyRejected = false
     private var txSeq: UInt8 = 2
@@ -291,7 +294,8 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             try? await Task.sleep(nanoseconds: 15_000_000_000)
             guard !Task.isCancelled, let self,
                   self.activePeripheral === peripheral, !self.isAuthenticated else { return }
-            self.appendLog("Handshake timed out, reconnecting...")
+            self.silentHandshakes += 1
+            self.appendLog("手環沒有回應驗證（第 \(self.silentHandshakes) 次），重新連線")
             self.centralManager.cancelPeripheralConnection(peripheral)
         }
     }
@@ -362,9 +366,11 @@ final class MiBandBLEManager: NSObject, ObservableObject {
     /// Drops the link and waits for `didDisconnectPeripheral` to bring up a new session.
     private func reauthenticate() async -> Bool {
         guard let peripheral = activePeripheral else { return false }
+        isReauthenticating = true
+        defer { isReauthenticating = false }
         isAuthenticated = false
         centralManager.cancelPeripheralConnection(peripheral)
-        for _ in 0..<200 {
+        for _ in 0..<400 {
             try? await Task.sleep(nanoseconds: 100_000_000)
             if isAuthenticated { return true }
         }
@@ -432,7 +438,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
         guard !candidateKeys.isEmpty, charRx5E != nil, charTx5F != nil else { return }
         txSeq = 2
         authStage = .waitSessionConfig
-        connectionStatus = "驗證中…"
+        connectionStatus = silentHandshakes < 2 ? "驗證中…" : "手環沒回應：到 iPhone 設定關閉藍牙再打開"
         appendLog("BLE V2: sending SessionConfig...")
         writeRaw(MiWearProtocol.sessionConfigFrame)
     }
@@ -515,6 +521,7 @@ final class MiBandBLEManager: NSObject, ObservableObject {
             guard frame.type == MiWearProtocol.pktData else { return }
             authStage = .authenticated
             isAuthenticated = true
+            silentHandshakes = 0
             connectionStatus = "手環已連線"
             if let id = activePeripheral?.identifier {
                 UserDefaults.standard.set(id.uuidString, forKey: Self.lastBandKey)
@@ -684,6 +691,11 @@ extension MiBandBLEManager: CBCentralManagerDelegate {
             appendLog("Band disconnected: \(error?.localizedDescription ?? "no error")")
             resetLink()
             connectionStatus = "手環未連線"
+            // The band needs a moment to close the old session before it answers a new handshake.
+            if isReauthenticating || silentHandshakes > 0 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard peripheral === activePeripheral, peripheral.state == .disconnected else { return }
+            }
             // A pending connect never times out and also completes while the app is in the background.
             if centralManager.state == .poweredOn { connect(peripheral: peripheral) }
         }

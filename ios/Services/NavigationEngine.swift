@@ -18,7 +18,7 @@ enum TravelMode: String, CaseIterable, Identifiable {
 
     var symbolName: String {
         switch self {
-        case .motor: return "bicycle"
+        case .motor: return "motorcycle"
         case .car: return "car"
         case .walk: return "figure.walk"
         }
