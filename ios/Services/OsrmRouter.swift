@@ -40,10 +40,13 @@ enum OsrmRouter {
         destinationName: String,
         mode: TravelMode
     ) async throws -> NavRoute {
-        // The OSRM demo server only has the car profile, so walking uses the FOSSGIS foot server.
-        let base = mode == .walk
-            ? "https://routing.openstreetmap.de/routed-foot/route/v1/driving/"
-            : "https://router.project-osrm.org/route/v1/driving/"
+        // The OSRM demo server only has the car profile, so walking and cycling use the FOSSGIS servers.
+        let base: String
+        switch mode {
+        case .walk: base = "https://routing.openstreetmap.de/routed-foot/route/v1/driving/"
+        case .bike: base = "https://routing.openstreetmap.de/routed-bike/route/v1/driving/"
+        case .motor, .car: base = "https://router.project-osrm.org/route/v1/driving/"
+        }
         let path = "\(origin.longitude),\(origin.latitude);\(destination.longitude),\(destination.latitude)"
         let url = URL(string: base + path + "?overview=full&geometries=geojson&steps=true")!
         let data = try await RouteRequest.data(from: url)

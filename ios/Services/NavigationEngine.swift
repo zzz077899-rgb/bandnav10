@@ -4,13 +4,14 @@ import MapKit
 import Combine
 
 enum TravelMode: String, CaseIterable, Identifiable {
-    case motor, car, walk
+    case motor, bike, car, walk
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .motor: return "機車"
+        case .bike: return "單車"
         case .car: return "汽車"
         case .walk: return "步行"
         }
@@ -19,6 +20,7 @@ enum TravelMode: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .motor: return "motorcycle"
+        case .bike: return "bicycle"
         case .car: return "car"
         case .walk: return "figure.walk"
         }
@@ -271,15 +273,16 @@ final class NavigationEngine: NSObject, ObservableObject {
             return
         }
         // After a reroute the old streets stay until the new ones are here.
+        let onPaths = travelMode == .bike || travelMode == .walk
         mapRoadsTask = Task { [weak self] in
-            guard let roads = await RoadSigns.loadRoads(along: route) else { return }
+            guard let roads = await RoadSigns.loadRoads(along: route, paths: onPaths) else { return }
             guard !Task.isCancelled, let self, self.activeRoute === route else { return }
             self.mapRoads = roads
         }
         guard travelMode != .walk else { return }
-        let motorcycle = travelMode == .motor
+        let mode = travelMode
         roadSignsTask = Task { [weak self] in
-            let signs = await RoadSigns.load(along: route, motorcycle: motorcycle)
+            let signs = await RoadSigns.load(along: route, mode: mode)
             guard !Task.isCancelled, let self, self.activeRoute === route else { return }
             self.roadSigns = signs
         }
@@ -371,7 +374,7 @@ final class NavigationEngine: NSObject, ObservableObject {
         } catch {
             return try await ValhallaRouter.route(
                 from: origin, to: target, destinationName: name,
-                costing: travelMode == .walk ? "pedestrian" : "auto"
+                costing: travelMode == .walk ? "pedestrian" : travelMode == .bike ? "bicycle" : "auto"
             )
         }
     }
@@ -553,7 +556,7 @@ extension NavigationEngine: CLLocationManagerDelegate {
             let rawSpeed = max(0, latest.speed)
             speedKmh = Int((rawSpeed * 3.6).rounded())
             // Course is noise when barely moving, so keep the last one while stopped.
-            let minSpeed = travelMode == .walk ? 0.8 : 1.5
+            let minSpeed = travelMode == .walk || travelMode == .bike ? 0.8 : 1.5
             if latest.course >= 0 && latest.speed >= minSpeed {
                 headingDegrees = latest.course
                 hasCourse = true

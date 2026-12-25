@@ -246,6 +246,7 @@ struct NavigationTabView: View {
                 Button { Task { await navEngine.setTravelMode(mode) } } label: {
                     Label(mode.label, systemImage: mode.symbolName)
                         .font(.subheadline.weight(selected ? .bold : .medium))
+                        .lineLimit(1).minimumScaleFactor(0.8)
                         .foregroundStyle(selected ? .white : Color.ink)
                         .frame(maxWidth: .infinity, minHeight: 46)
                         .background(selected ? Color.signGreen : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))

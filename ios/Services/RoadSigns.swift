@@ -14,7 +14,8 @@ struct MapRoad {
         bounds = points.reduce(MKMapRect.null) { $0.union(MKMapRect(x: $1.x, y: $1.y, width: 0, height: 0)) }
         let base = kind.replacingOccurrences(of: "_link", with: "")
         isMajor = ["motorway", "trunk", "primary", "secondary"].contains(base)
-        width = isMajor ? 15 : base == "tertiary" ? 11 : 7
+        let isPath = ["cycleway", "path", "footway", "pedestrian"].contains(base)
+        width = isMajor ? 15 : base == "tertiary" ? 11 : isPath ? 4 : 7
     }
 }
 
@@ -95,7 +96,7 @@ struct RoadSigns {
         "https://overpass.kumi.systems/api/interpreter"
     ]
 
-    static func load(along route: NavRoute, motorcycle: Bool) async -> RoadSigns? {
+    static func load(along route: NavRoute, mode: TravelMode) async -> RoadSigns? {
         let line = route.sampled(maxPoints: 250)
             .map { String(format: "%.5f,%.5f", $0.latitude, $0.longitude) }
             .joined(separator: ",")
@@ -110,20 +111,20 @@ struct RoadSigns {
             if Task.isCancelled { return nil }
             guard let data = await post(query, to: server),
                   let elements = try? JSONDecoder().decode(Response.self, from: data).elements else { continue }
-            return build(elements, route: route, motorcycle: motorcycle)
+            return build(elements, route: route, mode: mode)
         }
         return nil
     }
 
     /// Every street within sight of the route. Apart from the signs, because it is a bigger download.
-    static func loadRoads(along route: NavRoute) async -> [MapRoad]? {
+    static func loadRoads(along route: NavRoute, paths: Bool) async -> [MapRoad]? {
         let line = route.sampled(maxPoints: 120)
             .map { String(format: "%.5f,%.5f", $0.latitude, $0.longitude) }
             .joined(separator: ",")
         guard !line.isEmpty else { return nil }
         let query = """
         [out:json][timeout:25];
-        way(around:220,\(line))[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"];
+        way(around:220,\(line))[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street\(paths ? "|cycleway|path|footway|pedestrian" : ""))(_link)?$"];
         out tags geom;
         """
         for server in servers {
@@ -155,13 +156,16 @@ struct RoadSigns {
         return data
     }
 
-    private static func build(_ elements: [Element], route: NavRoute, motorcycle: Bool) -> RoadSigns {
+    private static func build(_ elements: [Element], route: NavRoute, mode: TravelMode) -> RoadSigns {
+        let motorcycle = mode == .motor
         var limits: [Limit] = []
         var cameras: [Double] = []
         var signals: [Double] = []
         for element in elements {
             let tags = element.tags ?? [:]
             if element.type == "way", let geometry = element.geometry {
+                // Limits and cameras are meant for motor traffic.
+                if mode == .bike { continue }
                 // Scooters are not on motorways, which often run right above the street below.
                 if motorcycle, tags["highway"]?.hasPrefix("motorway") == true { continue }
                 let text = (motorcycle ? tags["maxspeed:motorcycle"] : nil) ?? tags["maxspeed"]
@@ -171,7 +175,7 @@ struct RoadSigns {
                 }))
             } else if element.type == "node", let lat = element.lat, let lon = element.lon,
                       let place = route.place(of: CLLocationCoordinate2D(latitude: lat, longitude: lon)), place.offset <= 25 {
-                if tags["highway"] == "speed_camera" { cameras.append(place.along) } else { signals.append(place.along) }
+                if tags["highway"] == "speed_camera" { if mode != .bike { cameras.append(place.along) } } else { signals.append(place.along) }
             }
         }
         return RoadSigns(limits: limits, cameras: cameras.sorted(), signals: signals.sorted())

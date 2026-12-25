@@ -31,6 +31,6 @@
 `cd band-app && npm install && npx aiot build`（改圖片或顏色先跑 `python3 scripts/make_assets.py`），再把 `dist/*.rpk` 複製成 `ios/Resources/navil.rpk`。
 
 ## 限制
-- 不是 Google 的路線。機車用 Valhalla，汽車和步行用 OSRM，圖資是 OpenStreetMap，沒有即時路況；機車待轉、禁行機車請以現場標誌為準。
+- 不是 Google 的路線。機車用 Valhalla，單車、汽車和步行用 OSRM，圖資是 OpenStreetMap，沒有即時路況；機車待轉、禁行機車請以現場標誌為準。
 - 速限、測速照相、紅綠燈來自 OpenStreetMap，不是每條路都有標，也可能過期；請以現場標誌為準。紅綠燈只有位置，沒有燈號狀態。
 - 尚未在手環 10 實機驗證，尤其是滑動換頁，以及「結束」回傳手機（訊息格式沒有公開文件）。
