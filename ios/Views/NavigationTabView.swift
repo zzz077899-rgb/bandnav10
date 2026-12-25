@@ -68,7 +68,7 @@ struct NavigationTabView: View {
                 }
             }
         }
-        .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .including([.publicTransport, .fuelStation, .parking])))
+        .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .including([.publicTransport, .gasStation, .parking])))
         .mapControls {
             MapUserLocationButton()
             MapCompass()
