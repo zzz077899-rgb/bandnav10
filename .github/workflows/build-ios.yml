@@ -6,7 +6,7 @@ on:
       runner:
         description: macOS runner
         type: choice
-        default: macos-latest
+        default: macos-15-intel
         options:
           - macos-latest
           - macos-15-intel
@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   build-ios:
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
 
     steps:
       - name: Checkout repository
